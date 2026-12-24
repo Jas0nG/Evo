@@ -1,20 +1,20 @@
-"""数据页：常一起玩的队友、传奇表现、传奇组合（panel_charts.py 的"数据页的统计"、panel/templates/stats.html）。
+"""数据页：常一起玩的队友、传奇统计、传奇组合（panel_charts.py 的"数据页的统计"、panel/templates/stats.html）。
 不用截图，不开浏览器（用 Flask 自带的测试客户端）。
 
-- 导航里有"数据"，在"战绩"和"赛季"之间（"赛季"2026-11-01 加的）；没有对局时显示空白提示
+- 左侧「数据」下有个人统计、组队统计、全体玩家、历史赛季四个二级入口；没有对局时显示空白提示
 - 两列卡片（2026-10-28）：每张先列 5 行、只放几列，点卡片打开完整的表格（/stats/<part>，范围跟着带过去，
-  "← 数据"回来）；下面这些表格上的检查都在完整的表格里
+  "← 个人统计 / ← 组队统计"回来）；下面这些表格上的检查都在完整的表格里
 - 队友按 ID 认人：改了名也算同一个人，显示用得最多的名字；没有 ID 的行（没有总结页的局）按名字对上 ID；
   同一局读出两次只算一次；只一起打过 1 局的不列；表下只有一句"*将鼠标停在队友名字上可以看到ID"（2026-10-22 用户定的）
 - 队友的名次、冠军、场均 RP 是自己这几局的；RP 只算排位局，读不到的写"—"不写 0
-- 传奇表现列出每个传奇（不是前 3 个 + 其他），按局数从多到少；没认出传奇的局写明几局
+- 传奇统计列出每个传奇（不是前 3 个 + 其他），按局数从多到少；不显示副文本和表下说明
 - 第一行"所有对局"（参照）和总览页的统计数字一样
 - 范围（近 30 局 / 全部）、多账号都和总览页一样筛选
-- 地图表现和战绩地图筛选对账（panel/templates/_stats_maps.html、panel/templates/matches.html）
+- 地图统计和战绩地图筛选对账（panel/templates/_stats_maps.html、panel/templates/matches.html）
 - 和队友一起的 RP 走势（2026-11-01）：每行最后是小曲线 + 累计 RP（只算读到了 RP 的排位局，读不到的跳过不当 0；
   一起打满 5 局排位才画线）；完整表格页上面是大图（横轴是一起打的第几局，前 5 个人一人一种颜色，颜色跟着人走）
 
-- 模板拆成了这些片段（只改其中某个片段时，run_all --quick 靠这一行认出来要跑这组）：`_stats_banner.html`、`_stats_card.html`、`_stats_cells.html`、`_stats_combos.html`、`_stats_everyone.html`、`_stats_everyone_cards.html`、`_stats_everyone_locked.html`、`_stats_everyone_tables.html`、`_stats_kd.html`、`_stats_legends.html`、`_stats_mates.html`、`_stats_tabs.html`、`_stats_weapons.html`
+- 模板拆成了这些片段（只改其中某个片段时，run_all --quick 靠这一行认出来要跑这组）：`_stats_banner.html`、`_stats_card.html`、`_stats_cells.html`、`_stats_combat.html`、`_stats_combos.html`、`_stats_everyone.html`、`_stats_everyone_cards.html`、`_stats_everyone_locked.html`、`_stats_everyone_tables.html`、`_stats_insights.html`、`_stats_legends.html`、`_stats_mate_picks.html`、`_stats_mates.html`、`_stats_weapons.html`
 
 运行：python tests/test_stats_page.py
 """
@@ -22,7 +22,7 @@
 import json
 import re
 import tempfile
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from html import unescape
 from pathlib import Path
 from unittest.mock import patch
@@ -39,6 +39,38 @@ import storage
 from post_match import QUIT_EARLY_NOTE, XP_ONLY_NOTE
 
 FOLDER = Path(tempfile.mkdtemp(prefix="evo-stats-", dir=storage.DB_PATH.parent.parent))  # 在测试的临时数据文件夹里
+
+
+def link_has(page, path, **query):
+    """页面里是否有指向 path、且查询参数完全等于 query 的链接（顺序不限）。"""
+    expected = {key: str(value) for key, value in query.items()}
+    for raw in re.findall(r'href="([^"]+)"', page):
+        found = urlsplit(unescape(raw))
+        actual = {key: values[-1] for key, values in parse_qs(found.query).items()}
+        if found.path == path and actual == expected:
+            return True
+    return False
+
+
+def back_href(page):
+    found = re.search(r'<a class="back-link" href="([^"]+)"', page)
+    return unescape(found.group(1)) if found else None
+
+
+def side_data_group(page):
+    side = re.search(r'<header class="side" id="side">.*?</header>', page, re.S)
+    found = re.search(r'<div class="nav-group[^>]*data-nav-group="stats">.*?</div>', side.group(0) if side else "", re.S)
+    return found.group(0) if found else ""
+
+
+def active_sub(page):
+    return [" ".join(re.sub(r"<[^>]+>", " ", a).split())
+            for a in re.findall(r'<li><a [^>]*class="active"[^>]*>.*?</a></li>', side_data_group(page), re.S)]
+
+
+def combat_card(page):
+    found = re.search(r'<section class="card stats-card combat-card".*?</section>', page, re.S)
+    return found.group(0) if found else ""
 
 
 def new_db(name):
@@ -91,7 +123,7 @@ def new_db(name):
 
 
 def table_rows(page, table):
-    """一张表（mates-table / legends-table）表身的每一行：各格的文字（去掉标签、多余空白）。第一行是"所有对局"。"""
+    """一张表（mates-table / legend-data-table）表身的每一行：各格的文字（去掉标签、多余空白）。"""
     found = re.search(rf'<table class="stats-table {table}"[^>]*>.*?<tbody>(.*?)</tbody>', page, re.S)
     if not found:
         return []
@@ -147,7 +179,7 @@ def combo_checks():
         panel_app.app.config["DB"] = db
         client = panel_app.app.test_client()
         pages[name] = client.get("/stats/combos?range=all").get_data(as_text=True)
-        pages[name + " 卡片"] = client.get("/stats?range=all").get_data(as_text=True)
+        pages[name + " 卡片"] = client.get("/stats?view=team&range=all").get_data(as_text=True)
     rows = table_rows(pages["combos"], "combos-table")
     big = " ".join(sorted(["恶灵", "命脉", "直布罗陀"]))
     small = " ".join(sorted(["罗芭", "寻血猎犬", "沃特森"]))
@@ -165,6 +197,8 @@ def combo_checks():
         "只有 1 局的组合：写明，不出空表（卡片上也一样）": all(
             "还没有出现过 2 局以上的组合" in pages[k] and "<table" not in pages[k].split('id="h-combos"')[1]
             for k in ("single", "single 卡片")),
+        "传奇组合详情返回组队统计并保留范围": (
+            back_href(pages["combos"]) == "/stats?view=team&range=all"),
     }
 
 
@@ -250,9 +284,9 @@ def map_checks():
         })
 
     ids = [
-        game(1, placement=5, kills=0, damage=0, rp_delta=0, legend="恶灵"),
-        game(2, placement=6, kills=4, rp_delta=60),
-        game(3, placement=10, damage=600),
+        game(1, placement=5, kills=0, damage=0, knockdowns=1, rp_delta=0, legend="恶灵"),
+        game(2, placement=6, kills=4, damage=600, knockdowns=2, rp_delta=60),
+        game(3, placement=10, damage=600, knockdowns=1),
         game(4, placement=11, kills=8, rp_delta=-30, review_note=XP_ONLY_NOTE),
         game(5, needs_review=1),
         *(game(i) for i in range(6, 24)),
@@ -302,23 +336,23 @@ def map_checks():
     history = href(first, "上赛季")
 
     checks = {
-        "地图表现按局数排序，各指标展示独立样本数并计入真实 0":
+        "地图统计按局数排序、胜率和前五率合并一列，保留真实 0 且不显示样本副文本":
             [[unescape(cell) for cell in row] for row in summary] == [
-                [map_name, "23", "+10 3 局", "75% 4 局", "25% 4 局", "300 2 局", "2.0 2 局", ""],  # 最后一格是箭头
-                ["地图未知", "2", "+0 1 局", "— 0 局", "— 0 局", "0 1 局", "0.0 1 局", ""],
-                [legacy_map, "1", "— 0 局", "— 0 局", "— 0 局", "— 0 局", "— 0 局", ""],
+                [map_name, "23", "8.0", "0% / 25%", "400", "2.0", "300.0", "+10", ""],
+                ["地图未知", "2", "—", "— / —", "0", "0.0", "—", "+0", ""],
+                [legacy_map, "1", "—", "— / —", "—", "—", "—", "—", ""],
             ],
-        "打开地图后，战绩两页合计与汇总一致，排除退出局和校准行":
+        "打开地图后，战绩两页合计与汇总一致（默认只算排位），排除退出局和校准行":
             match_ids(first) + match_ids(second) == ids[::-1]
             and "共 23 局" in first and "共 23 局" in second
             and "校准分数" not in first + second and abandoned in match_ids(manual)
             and "校准分数" in get("/matches?range=season&mode=ranked"),
-        "翻页和查看详情保留筛选，直接打开一局也按筛选后的顺序定位":
+        "翻页和查看详情保留范围、地图、模式和统计筛选，直接打开一局也按筛选后的顺序定位":
             parse_qs(urlsplit(detail_url).query) == {
                 "range": ["season"], "mode": ["ranked"], "map": [map_name],
                 "stats": ["1"], "page": ["2"], "open": [str(ids[0])], "detail": ["1"],
             } and match_ids(details) == ids[:3][::-1] and "收起详情" in details
-            and 'class="mate-row' in boundary and match_ids(boundary) == ids[3:][::-1],
+            and 'class="mate-row' in boundary and match_ids(boundary) == ids[::-1][:panel_matches.PER_PAGE],
         "地图筛选能叠加赛季、模式、传奇和待确认":
             bool(history) and match_ids(get(history)) == [last]
             and match_ids(get("/matches", query_string={**query, "mode": "pubs"})) == [pubs]
@@ -328,9 +362,13 @@ def map_checks():
             bool(unknown_target) and match_ids(get(unknown_target)) == unknown[::-1]
             and bool(href(stats_page, "旧地图 A&amp;B"))
             and "共 1 局" in get(href(stats_page, "旧地图 A&amp;B")),
-        "地图表现只显示本赛季排位":
-            "maps-table" in get("/stats?mode=ranked")
-            and all("maps-table" not in get(f"/stats?{args}") for args in ("mode=pubs", "range=last", "range=all")),
+        "地图统计跟随统计范围和模式，不再只限本赛季排位":
+            all("maps-table" in get(f"/stats?{args}") for args in ("mode=ranked", "mode=pubs", "range=last", "range=all"))
+            and len(table_rows(get("/stats?mode=pubs"), "maps-table")) == 1,
+        "地图统计标题不带副文本和说明，缺样本直接显示 —":
+            '<h2 id="h-maps">地图统计' in stats_page
+            and "stats-sub" not in stats_page.split('id="h-maps"')[1].split("</section>")[0]
+            and "stats-note" not in stats_page.split('id="h-maps"')[1].split("</section>")[0],
     }
     switched = client.post("/account", data={
         "token": panel_app.app.config["TOKEN"], "account": str(account_ids["DemoAlt"]), "next": second_url,
@@ -341,12 +379,12 @@ def map_checks():
         switched.location == "/matches?range=season&mode=ranked" and bool(alt_target)
         and match_ids(get(alt_target)) == [alt]
     )
-    checks["样本齐全时沿用统计局数，只标注缺记录的指标"] = table_rows(alt_stats, "maps-table") == [
-        [map_name, "1", "— 0 局", "100%", "100%", "9,999", "99.0", ""],
+    checks["样本齐全时各指标直接显示数字，缺记录显示 —"] = table_rows(alt_stats, "maps-table") == [
+        [map_name, "1", "1.0", "100% / 100%", "9,999", "99.0", "—", "—", ""],
     ]
     with client.session_transaction() as session:
         session["account"] = "all"
-    checks["全部账号视图不汇总地图表现"] = "maps-table" not in get("/stats")
+    checks["全部账号视图不汇总地图统计"] = "maps-table" not in get("/stats")
 
     # 战绩页顶部写的是全部待确认的局数：从地图表进来时点"去确认"，也要看到全部
     with client.session_transaction() as session:
@@ -428,8 +466,9 @@ def kd_checks():
         and [p[2] for p in data["ranked"]["kd"]["points"]][:2] == ["3.00", "5.00"])
     curve = data["ranked"]["damage"]
     coords = [tuple(float(n) for n in pair.split(",")) for pair in curve["line"].split()]
-    out["曲线坐标都在画布里、刻度不超过 3 个"] = (
-        all(0 <= x <= curve["w"] and 0 <= y <= curve["h"] for x, y in coords) and len(curve["y_ticks"]) <= 3)
+    out["曲线坐标都在画布里、Y 轴刻度不超过 3 个、X 轴最多 5 个"] = (
+        all(0 <= x <= curve["w"] and 0 <= y <= curve["h"] for x, y in coords)
+        and len(curve["y_ticks"]) <= 3 and len(curve["x_ticks"]) == 5)
     empty = panel_charts.mode_kd([])
     out["没有对局时 KD 写「—」、不画曲线（不写 0）"] = (
         empty["all"]["numbers"]["kd"] == "—" and empty["all"]["damage"] is None)
@@ -484,13 +523,32 @@ def kd_checks():
     with client.session_transaction() as s:
         s["account"] = mine
     page = client.get("/stats?range=all").get_data(as_text=True)
-    out["数据页有这块、两颗 KD 都对"] = ("排位 / 匹配分开看" in page and "3.00" in page and "3.20" in page)
-    out["无外卡对局时保持排位与匹配两列布局"] = (
-        'class="stats-kd-row cols-2"' in page
-        and re.findall(r'<h3 class="stats-kd-mode">([^<]+)</h3>', page) == ["排位", "匹配"])
-    out["这块在筛选按钮下面（不挡着筛选）"] = page.index("排位 / 匹配分开看") > page.index("统计范围")
-    out["完整表格页不重复摆这一块"] = (
-        "排位 / 匹配分开看" not in client.get("/stats/weapons?range=all").get_data(as_text=True))
+    card = combat_card(page)
+    mode_labels = re.findall(r'>([^<>]+)</a>', re.search(r'aria-label="模式">(.*?)</div>', page, re.S).group(1))
+    out["个人统计默认显示当前排位模式，不再把排位和匹配拆成两列"] = (
+        "排位 / 匹配分开看" not in page and "stats-kd-row" not in page
+        and mode_labels == ["排位", "匹配", "外卡", "其他"]
+        and 'data-combat-stat="games"' in card and "3.00" in card and "1,075" in card
+        and "3.20" not in card)
+    out["总览三条曲线（K/D、伤害、平均击倒伤害）带 Dot、网格和悬浮提示，游玩局数日历热力图在统计卡和曲线之间"] = (
+        all(f'<div class="chart-title">{title}</div>' in card for title in ("K/D", "伤害", "平均击倒伤害"))
+        and '<div class="chart-title">游玩局数' in card
+        and card.count('class="chart-box"') >= 2
+        and all(f"combat-series-{i}" in card for i in range(3))
+        and 'class="combat-dot"' in card and 'class="chart-grid-line"' in card
+        and 'class="chart-tip"' in card and 'data-combat-chart="line"' in card
+        and 'class="play-calendar"' in card and 'class="cal-weeks"' in card
+        and 'class="cal-weekdays"' in card and 'class="cal-months"' in card
+        and 'class="cal-cell' in card and 'combat-dot-active' in card
+        and 'class="combat-points"' in card and "combat-histogram" not in card
+        and card.find('class="combat-stat-grid"') < card.find('class="play-calendar"')
+        < card.find('class="combat-chart-grid"')
+        and card.count('class="chart-axis"') >= 2 and "stat-sub" not in card and "近期生存" not in card)
+    out["组队统计仍保留全部模式选项，个人统计没有"] = (
+        "全部" not in mode_labels
+        and ">全部</a>" in client.get("/stats?view=team&range=all").get_data(as_text=True))
+    out["完整表格页不重复摆总览"] = (
+        'id="h-combat"' not in client.get("/stats/weapons?range=all").get_data(as_text=True))
 
     # 外卡对局：4 局 1 次吃鸡，击杀 6+3+2+1=12，阵亡 3 → KD 4.00，场均伤害 (1800+900+600+300)/4 = 900
     wild_rows = (("wildcard", 1, 6, 1800), ("wildcard", 4, 3, 900),
@@ -507,29 +565,175 @@ def kd_checks():
         and data_wild["wildcard"]["numbers"]["games"] == 4
         and data_wild["wildcard"]["avg_damage"] == "900"
         and bool(data_wild["wildcard"]["damage"]) and bool(data_wild["wildcard"]["kd"]))
-    page_3col = client.get("/stats?range=all").get_data(as_text=True)
-    out["存在外卡对局时全部模式动态呈现排位、匹配与外卡三列"] = (
-        'class="stats-kd-row cols-3"' in page_3col
-        and "排位 / 匹配 / 外卡分开看" in page_3col
-        and re.findall(r'<h3 class="stats-kd-mode">([^<]+)</h3>', page_3col) == ["排位", "匹配", "外卡"]
-        and "4.00" in page_3col)
     page_wild_only = client.get("/stats?range=all&mode=wildcard").get_data(as_text=True)
-    out["选中外卡模式时仅展示外卡单列且包含有效统计与曲线"] = (
-        'class="stats-kd-row cols-1"' in page_wild_only
-        and re.findall(r'<h3 class="stats-kd-mode">([^<]+)</h3>', page_wild_only) == ["外卡"]
-        and "4.00" in page_wild_only and "外卡伤害曲线" in page_wild_only and "外卡KD 曲线" in page_wild_only)
+    wild_card = combat_card(page_wild_only)
+    out["选中外卡模式时只显示外卡自己的总场数、KD、均伤和曲线"] = (
+        "排位 / 匹配分开看" not in page_wild_only and "stats-kd-row" not in page_wild_only
+        and 'data-combat-stat="games"' in wild_card and "4.00" in wild_card and "900" in wild_card
+        and ">4<" in wild_card)
     page_ranked_only = client.get("/stats?range=all&mode=ranked").get_data(as_text=True)
     page_other_only = client.get("/stats?range=all&mode=other").get_data(as_text=True)
-    out["选中排位模式仅展示排位单列，选中其他模式不画空 KD 模块"] = (
-        'class="stats-kd-row cols-1"' in page_ranked_only
-        and re.findall(r'<h3 class="stats-kd-mode">([^<]+)</h3>', page_ranked_only) == ["排位"]
-        and 'id="h-stats-kd"' not in page_other_only)
+    out["选中排位只显示排位，选中其他也显示当前模式而不是空 KD 模块"] = (
+        "3.00" in combat_card(page_ranked_only) and 'id="h-combat"' in page_other_only
+        and "排位 / 匹配分开看" not in page_ranked_only)
     db.close()
     return out
 
 
+def detail_checks():
+    """第二批详细统计的纯函数口径：击倒伤害、纪录、时段、队友占比和三项队友摘要。"""
+    def row(i, stamp, **fields):
+        return {"match_id": i, "ended_at": stamp, "mode": "ranked", "legend": "恶灵", "map": "世界尽头",
+                "placement": None, "kills": None, "assists": None, "knockdowns": None, "damage": None,
+                "survival_time": None, "rp_delta": None, "review_note": None, **fields}
+
+    knock_rows = [
+        row(1, "2026-10-01 10:00:00", damage=400, knockdowns=2),
+        row(2, "2026-10-01 10:30:00", damage=300, knockdowns=1),
+        row(3, "2026-10-01 11:00:00", damage=600, knockdowns=0),
+        row(4, "2026-10-01 11:30:00", damage=200),
+        row(5, "2026-10-01 12:00:00", damage=100, knockdowns=1),
+    ]
+    combat_rows = [
+        row(1, "2026-10-01 10:00:00", placement=1, kills=3, damage=900, knockdowns=2),
+        row(2, "2026-10-01 11:00:00", placement=5, kills=1, damage=600, knockdowns=1),
+    ]
+    combat = panel_charts.combat_summary(combat_rows)
+    per_knock = panel_charts.damage_per_knockdown(knock_rows)
+    knock_curve = panel_charts.damage_per_knockdown_series(knock_rows)
+    calendar_today = date(2026, 10, 3)
+    calendar_rows = [
+        row(1, "2026-09-25 10:00:00"), row(2, "2026-09-25 11:00:00"),
+        row(3, "2026-09-30 12:00:00"), row(4, "2026-10-03 09:00:00"),
+        row(5, "2025-01-01 10:00:00"),  # 超出近一年，不计入
+    ]
+    calendar_all = panel_charts.play_calendar(calendar_rows, "all", today=calendar_today)
+    custom_key = "2026-09-25~2026-09-30"
+    calendar_custom = panel_charts.play_calendar(calendar_rows, custom_key, today=calendar_today)
+    calendar_long = panel_charts.play_calendar(calendar_rows, "2024-01-01~2026-09-30", today=calendar_today)
+    calendar_today_only = panel_charts.play_calendar(
+        [row(1, "2026-10-03 10:00:00")], "today", today=calendar_today)
+    calendar_recent = panel_charts.play_calendar(
+        [row(1, "2026-09-25 10:00:00"), row(2, "2026-09-30 12:00:00")], "30", today=calendar_today)
+    dense_rows = [row(i, f"{datetime(2026, 1, 1) + timedelta(days=i):%Y-%m-%d} 10:00:00",
+                      placement=5, kills=1, damage=100 + i) for i in range(80)]
+    dense = panel_charts.combat_summary(dense_rows)
+
+    def cal_cell(cal, day):
+        return next(c for week in cal["weeks"] for c in week if c["date"] == day.isoformat())
+    legend_rows, legend_missing = panel_charts.legend_table([
+        row(1, "2026-10-01 10:00:00", legend="恶灵", placement=1, kills=2, damage=600, knockdowns=2),
+        row(2, "2026-10-01 11:00:00", legend=None),
+    ])
+    records = panel_charts.personal_records([
+        row(1, "2026-10-01 10:00:00", damage=500, kills=2, assists=1, knockdowns=2,
+            survival_time=300, rp_delta=20, legend="恶灵", map="世界尽头"),
+        row(2, "2026-10-01 11:00:00", damage=800, kills=4, assists=3, knockdowns=3,
+            survival_time=600, rp_delta=-10, legend="罗芭", map="奥林匹斯"),
+    ])
+    time_data = panel_charts.time_of_day_stats([
+        row(1, "2026-10-01 01:00:00", placement=5, kills=1, damage=100, rp_delta=20),
+        row(2, "2026-10-01 13:00:00", placement=1, kills=2, damage=200, rp_delta=-10),
+        row(3, "2026-10-01 23:00:00", placement=10, kills=0, damage=300),
+    ])
+    team_rows = [
+        row(1, "2026-10-01 10:00:00", damage=100, kills=1),
+        row(2, "2026-10-01 11:00:00", damage=200, kills=3),
+        row(3, "2026-10-01 12:00:00", damage=50, kills=0),
+    ]
+    team_mates = [
+        {"match_id": 1, "name": "甲", "player_id": "1", "damage": 300, "kills": 2},
+        {"match_id": 1, "name": "乙", "player_id": "2", "damage": 100, "kills": 0},
+        {"match_id": 2, "name": "甲", "player_id": "1", "damage": 100, "kills": 1},
+        {"match_id": 2, "name": "甲", "player_id": "1", "damage": 500, "kills": 9},  # 同局重复只留一份
+        {"match_id": 3, "name": "甲", "player_id": "1", "damage": 200, "kills": 3},
+    ]
+    shares = panel_charts.teammate_shares(team_rows, team_mates)
+    mates_table = panel_charts.teammate_table(team_rows, team_mates)
+    picks_rows = [
+        row(1, "2026-10-01 10:00:00", placement=5),
+        row(2, "2026-10-01 11:00:00", placement=6),
+        row(3, "2026-10-01 12:00:00", placement=7),
+        row(4, "2026-10-01 13:00:00", placement=1),
+        row(5, "2026-10-01 14:00:00", placement=10),
+        row(6, "2026-10-01 15:00:00", placement=2),
+        row(7, "2026-10-01 16:00:00", placement=9),
+    ]
+    picks_mates = [
+        *({"match_id": i, "name": "乙", "player_id": "b"} for i in (1, 2, 3)),
+        *({"match_id": i, "name": "丙", "player_id": "c"} for i in (4, 5, 6, 7)),
+    ]
+    picks = panel_charts.teammate_highlights(panel_charts.teammate_table(picks_rows, picks_mates))
+    return {
+        "总览五项数字和三条曲线按当前模式汇总":
+            (combat["games"], combat["kd"]["kd"], combat["numbers"]["avg_damage"],
+             combat["knockdown_damage"]["text"], combat["numbers"]["win_rate"]) == (2, "4.00", "750", "500.0", "50%")
+            and combat["charts"]["kd"]["n"] == 2 and combat["charts"]["damage"]["n"] == 2
+            and combat["charts"]["knockdown_damage"]["n"] == 2,
+        "游玩局数日历热力图固定 53 周 × 7 天（Sun 到 Sat，月份和星期用英语简称），有局深浅分级、没玩为 0、筛选外为斜线":
+            len(calendar_all["weeks"]) == 53 and all(len(week) == 7 for week in calendar_all["weeks"])
+            and calendar_all["weekdays"] == ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+            and calendar_all["months"][0]["label"] == "Oct"
+            and {"Jan", "Oct", "Dec"} <= {m["label"] for m in calendar_all["months"]}
+            and sum(c["state"] == "void" for week in calendar_all["weeks"] for c in week) == 6
+            and calendar_all["start"] == (calendar_today - timedelta(days=364)).isoformat()
+            and cal_cell(calendar_all, date(2026, 9, 25))["games"] == 2
+            and cal_cell(calendar_all, date(2026, 9, 25))["level"] == 4
+            and cal_cell(calendar_all, date(2026, 9, 30))["games"] == 1
+            and cal_cell(calendar_all, date(2026, 9, 26))["state"] == "empty"
+            and calendar_all["total"] == 4 and calendar_all["max"] == 2
+            and cal_cell(calendar_custom, date(2026, 9, 24))["state"] == "out"
+            and cal_cell(calendar_custom, date(2026, 9, 26))["state"] == "empty"
+            and cal_cell(calendar_custom, date(2026, 10, 1))["state"] == "void",
+        "日历筛选范围大于一年时只显示近一年；今天和近 30 局按各自的首末日期标出范围外":
+            calendar_long["start"] == (date(2026, 9, 30) - timedelta(days=364)).isoformat()
+            and not any(c["state"] == "out" for week in calendar_long["weeks"] for c in week)
+            and cal_cell(calendar_today_only, date(2026, 10, 2))["state"] == "out"
+            and cal_cell(calendar_today_only, date(2026, 10, 3))["games"] == 1
+            and cal_cell(calendar_recent, date(2026, 9, 24))["state"] == "out"
+            and cal_cell(calendar_recent, date(2026, 9, 26))["state"] == "empty",
+        "折线数据点超过 32 个时 Dot 只画等距抽样，保留首尾且悬停仍可看每一局":
+            len(dense["charts"]["kd"]["points"]) == 80
+            and len(dense["charts"]["kd"]["dot_indexes"]) == 32
+            and dense["charts"]["kd"]["dot_indexes"][0] == 0
+            and dense["charts"]["kd"]["dot_indexes"][-1] == 79
+            and len(dense["charts"]["damage"]["dot_indexes"]) == 32
+            and len(knock_curve["dot_indexes"]) == 3,
+        "传奇数据也按平均击倒伤害口径补指标，并统计没认出传奇的局":
+            legend_rows[0]["damage_per_knockdown"] == "300.0"
+            and legend_rows[0]["samples"]["knockdowns"] == 1 and legend_missing == 1,
+        "平均击倒伤害 = 合计伤害 ÷ 合计击倒，并画出每局变化曲线":
+            (per_knock["value"], per_knock["text"], per_knock["games"]) == (200.0, "200.0", 3)
+            and knock_curve["n"] == 3 and knock_curve["last"] == "100.0" and len(knock_curve["dots"]) == 3,
+        "个人纪录取当前范围最大值，副文本是传奇-地图和日期（不显示模式）":
+            {r["label"]: r["value"] for r in records} == {
+                "最高伤害": "800", "最多击杀": "4", "最多助攻": "3", "最多击倒": "3",
+                "最长生存": "10:00", "最高单局 RP": "+20",
+            } and records[0]["sub"] == "罗芭-奥林匹斯 2026-10-01",
+        "时段图按 00–23 每小时一个节点，KD/伤害/RP 折线和局数柱共用这一组点":
+            len(time_data["hours"]) == 24
+            and [(p["hour"], p["games"], p["damage_text"], p["kd_text"], p["rp_text"]) for p in time_data["hours"] if p["games"]]
+            == [(1, 1, "100", "1.00", "+20"), (13, 1, "200", "2.00", "−10"), (23, 1, "300", "0.00", "—")]
+            and time_data["hours"][0]["kd"] is None and time_data["hours"][0]["rp"] is None
+            and len(time_data["charts"]["kd"]["dots"]) == 3
+            and 2 <= len(time_data["charts"]["kd"]["y_ticks"]) <= 3
+            and len(time_data["charts"]["games"]["bars"]) == 3
+            and [b["hour"] for b in time_data["charts"]["games"]["bars"]] == [1, 13, 23]
+            and len(time_data["charts"]["rp"]["dots"]) == 2,
+        "你和队友占比按同一局去重后合计；同一个人读两次不翻倍":
+            shares["damage"]["games"] == 3 and shares["damage"]["you"] == 350 and shares["damage"]["mates"] == 700
+            and shares["damage"]["text"] == "33%" and shares["damage"]["mate_text"] == "67%"
+            and shares["kills"]["text"] == "40%" and shares["kills"]["mate_text"] == "60%",
+        "队友完整表里也算出每个队友对应你的伤害/击杀占比":
+            next(m for m in mates_table if m["name"] == "甲")["you_damage_share"]["text"] == "37%"
+            and next(m for m in mates_table if m["name"] == "甲")["you_kill_share"]["text"] == "40%",
+        "三项队友摘要分别给出最常一起打、最佳双排、最稳（3 局以上名次波动）":
+            picks["most"]["name"] == "丙" and picks["best"]["name"] == "丙" and picks["stable"]["name"] == "乙",
+    }
+
+
 def main():
-    print("数据页：常一起玩的队友、传奇表现、传奇组合、和队友一起的 RP 走势")
+    print("数据页：常一起玩的队友、传奇统计、传奇组合、和队友一起的 RP 走势")
     path = new_db("stats")
     panel_app.app.config.update(DB=path, TESTING=True)
     conn = storage.connect(path)
@@ -539,9 +743,14 @@ def main():
     client = panel_app.app.test_client()
     with client.session_transaction() as s:
         s["account"] = main_id  # 大号（没选时默认看最近玩过的小号）
-    recent = client.get("/stats?range=30").get_data(as_text=True)  # 默认是本赛季（2026-11-03），这里测近 30 局
-    cards = client.get("/stats?range=all").get_data(as_text=True)
-    everything = "".join(client.get(f"/stats/{part}?range=all").get_data(as_text=True) for part in ("mates", "legends"))
+    recent = client.get("/stats?view=team&range=30").get_data(as_text=True)  # 组队统计的近 30 局
+    cards = client.get("/stats?range=all").get_data(as_text=True)  # 个人统计
+    team_cards = client.get("/stats?view=team&range=all").get_data(as_text=True)  # 组队统计
+    team_today = client.get("/stats?view=team&range=today").get_data(as_text=True)  # 有历史对局、今天空范围
+    default_stats = client.get("/stats").get_data(as_text=True)
+    mates_detail = client.get("/stats/mates?range=all").get_data(as_text=True)
+    legends_detail = client.get("/stats/legends?range=all").get_data(as_text=True)
+    everything = mates_detail + legends_detail
     recent_mates = client.get("/stats/mates?range=30").get_data(as_text=True)
     overview_all = client.get("/?range=all").get_data(as_text=True)
     overview_ranked = client.get("/?range=all&mode=ranked").get_data(as_text=True)
@@ -572,7 +781,7 @@ def main():
     liang, bai = cells(everything, "阿亮亮"), cells(everything, "小白")
     ref = panel_charts.group_numbers(rows)
     stat_values = {s["label"]: s["value"] for s in panel_charts.stat_cards(rows)}
-    legends = table_rows(everything, "legends-table")[1:]  # [名字, 局数, 横条, 胜率, 前五率, 场均名次, 场均击杀, 场均伤害, 场均 RP]
+    legends = table_rows(legends_detail, "legend-data-table")
 
     # 别的账号："全部账号"时小号的局也算；只看小号时没有大号的队友
     everyone = panel_app.app.test_client()
@@ -587,11 +796,12 @@ def main():
     empty = panel_app.app.test_client().get("/stats").get_data(as_text=True)
     lonely_path = FOLDER / "lonely.db"
     conn = storage.connect(lonely_path)
-    storage.save_teammates(conn, storage.insert_match(conn, {"ended_at": "2026-10-01 20:00:00", "legend": "恶灵"}),
+    storage.save_teammates(conn, storage.insert_match(conn, {"ended_at": "2026-10-01 20:00:00", "mode": "ranked", "legend": "恶灵"}),
                            [{"slot": "left", "name": "路人", "player_id": "333"}])
     conn.close()
     panel_app.app.config["DB"] = lonely_path
     lonely = panel_app.app.test_client().get("/stats").get_data(as_text=True)
+    lonely_team = panel_app.app.test_client().get("/stats?view=team").get_data(as_text=True)
     lonely_mates = panel_app.app.test_client().get("/stats/mates").get_data(as_text=True)
     # 卡片最多列 5 行：7 个传奇各 1 局
     many_path = FOLDER / "many.db"
@@ -599,12 +809,13 @@ def main():
     conn = storage.connect(many_path)
     seven = ["恶灵", "命脉", "直布罗陀", "罗芭", "寻血猎犬", "沃特森", "希尔"]
     for i, name in enumerate(seven):
-        storage.insert_match(conn, {"ended_at": f"2026-10-01 {10 + i}:00:00", "legend": name, "placement": i + 1})
+        storage.insert_match(conn, {"ended_at": f"2026-10-01 {10 + i}:00:00", "mode": "ranked", "legend": name, "placement": i + 1})
     conn.close()
     panel_app.app.config["DB"] = many_path
     many = panel_app.app.test_client().get("/stats").get_data(as_text=True)
     many_full = panel_app.app.test_client().get("/stats/legends").get_data(as_text=True)
     combos = combo_checks()
+    detail = detail_checks()
     panel_app.app.config["DB"] = path
 
     def ov_stat_values(html):
@@ -631,63 +842,139 @@ def main():
     checks = {
         "导航按总览、战绩、录像、数据、开箱、电竞、工具、反馈、设置排序":
             re.findall(r'class="nav-label">([^<]+)</span>', nav) == ["总览", "战绩", "录像", "数据", "开箱", "电竞", "工具", "反馈", "设置"],
-        "数据页打开时导航里\"数据\"是选中的": 'class="active"' in re.findall(r'<a href="/stats"[^>]*>', nav)[0],
+        "数据页打开时侧边栏「数据」分组是当前分组，二级入口选中当前分类":
+            'class="nav-group current" data-nav-group="stats"' in nav and active_sub(recent) == ["组队统计"],
+        "左侧「数据」下有个人统计、组队统计、全体玩家、历史赛季四个二级入口，顶部不再重复摆标签":
+            [re.sub(r"<[^>]+>", " ", a).strip() for a in re.findall(r'<li><a .*?</a></li>', side_data_group(cards), re.S)]
+            == ["个人统计", "组队统计", "全体玩家", "历史赛季"]
+            and all(f'href="{href}"' in side_data_group(cards) for href in ("/stats", "/stats?view=team", "/stats?view=all", "/seasons"))
+            and "stats-tabs" not in cards and "stats-tabs" not in team_cards
+            and active_sub(cards) == ["个人统计"],
+        "组队统计二级入口选中，范围与模式切换仍留在组队统计":
+            active_sub(team_cards) == ["组队统计"]
+            and 'class="nav-group current" data-nav-group="stats"' in side_data_group(team_cards)
+            and link_has(team_cards, "/stats", view="team")
+            and link_has(team_cards, "/stats", view="team", range="all")
+            and link_has(team_cards, "/stats", view="team", range="all", mode="ranked"),
+        "组队统计空范围提示里的链接也保留组队状态":
+            "range-empty-links" in team_today and link_has(team_today, "/stats", view="team", range="all"),
+        "分类分流：个人统计只有个人统计卡片，组队统计只有组队统计卡片":
+            all(f'id="{heading}"' in cards for heading in ("h-combat", "h-records", "h-maps", "h-time", "h-weapons", "h-legends"))
+            and all(f'id="{heading}"' not in cards for heading in ("h-shares", "h-mate-picks", "h-mates", "h-combos"))
+            and all(f'id="{heading}"' in team_cards for heading in ("h-shares", "h-mate-picks", "h-mates", "h-combos"))
+            and all(f'id="{heading}"' not in team_cards for heading in ("h-combat", "h-records", "h-maps", "h-time", "h-weapons", "h-legends")),
+        "所有卡片标题都带范围后缀（默认本赛季也写「· 本赛季」），时段说明字段和数据表已移除":
+            all(f"{title} · 本赛季" in default_stats for title in (
+                "六维图", "总览", "地图统计", "传奇统计", "最常用武器", "个人纪录", "时段表现"))
+            and "按对局结束时间（本机时区）分到 00–23" not in default_stats
+            and "时段表现 · 全部" in cards
+            and all(f"{title} · 全部" in team_cards for title in ("你与队友占比", "队友摘要", "常一起玩的队友", "传奇组合"))
+            and "查看每小时数据表" not in cards and 'class="time-data"' not in cards,
+        "个人统计卡片按总览、六维图、地图、传奇、武器、个人纪录、其他统计的顺序排列":
+            cards.find('id="h-combat"') < cards.find('id="radar-card"')
+            and cards.find('id="radar-card"') < cards.find('id="h-maps"')
+            and [cards.find(f'id="{heading}"') for heading in ("h-combat", "h-maps", "h-legends", "h-weapons", "h-records", "h-time")]
+            == sorted(cards.find(f'id="{heading}"') for heading in ("h-combat", "h-maps", "h-legends", "h-weapons", "h-records", "h-time"))
+            and cards.find("其他统计数据") < cards.find('id="h-time"'),
+        "个人统计都在：5 项战斗/生存数字、3 条曲线（Dot、悬浮提示）、游玩局数日历热力图和时段图，没有近期生存和数据表":
+            all(f'data-combat-stat="{key}"' in cards for key in ("games", "kd", "damage", "knockdown-damage", "win-rate"))
+            and all(f'<div class="chart-title">{title}</div>' in cards for title in ("K/D", "伤害", "平均击倒伤害"))
+            and '<div class="chart-title">游玩局数' in cards
+            and "近期生存" not in cards and 'class="play-calendar"' in cards and 'class="cal-cell' in cards
+            and 'combat-dot-active' in cards and 'class="combat-points"' in cards
+            and "combat-histogram" not in cards
+            and all(f"combat-series-{i}" in cards for i in range(3))
+            and 'class="combat-dot"' in cards and 'class="chart-grid-line"' in cards
+            and 'class="chart-tip"' in cards and 'document.querySelectorAll("[data-combat-chart]")' in cards
+            and cards.count('class="chart-axis"') >= 2
+            and all(f'id="time-metric-{key}"' in cards for key in ("kd", "damage", "games", "rp"))
+            and "RP 变化" in cards and "查看每小时数据表" not in cards and 'class="time-data"' not in cards,
+        "组队统计卡片都在：你和队友占比、队友摘要":
+            "你与队友占比" in team_cards and "队友摘要" in team_cards and "最常一起打" in team_cards,
+        "队友完整表新增你的伤害占比和击杀占比两列":
+            "你的伤害占比" in everything and "你的击杀占比" in everything,
         "没有对局：显示\"还没有任何对局记录\"": "还没有任何对局记录" in empty,
-        "我的数据：空页、卡片和完整表格都能手动刷新": all(
-            'aria-label="刷新我的数据"' in page for page in (empty, cards, recent_mates)),
-        "两列卡片：最常用武器、常一起玩的队友、传奇表现、传奇组合": re.search(
-            r'<div class="stats-grid">.*id="h-weapons".*id="h-mates".*id="h-legends".*id="h-combos"', cards, re.S) is not None,
-        "卡片上的队友：一起打几局、场均名次、RP 走势（累计）；下面一行是所有对局的场均名次": peek_rows(cards, "h-mates") == [
+        "我的数据：空页、卡片和完整表格都能手动刷新；正常页面刷新按钮与 filters 共用一行":
+            all('aria-label="刷新我的数据"' in page for page in (empty, cards, team_cards, recent_mates))
+            and 'class="stats-top"' not in cards and 'class="stats-top"' not in team_cards
+            and all(page.index('class="filters"') < page.index('aria-label="刷新我的数据"')
+                    for page in (cards, team_cards, recent_mates))
+            and 'class="stats-top"' in empty,
+        "个人统计的传奇数据是整宽数据表，和地图表一样合并胜率/前五率，击倒伤害列名为平均击倒伤害":
+            [r[0] for r in legends] == ["罗芭"]
+            and 'class="stats-table legend-data-table"' in cards
+            and "胜率 / 前五率" in cards and "平均击倒伤害" in cards
+            and '<th scope="col">平均击倒伤害</th>' in cards
+            and '<th scope="col" class="right">平均击倒伤害</th>' in legends_detail
+            and "每次击倒伤害" not in cards and "每次击倒伤害" not in legends_detail,
+        "组队统计两列卡片：常一起玩的队友、传奇组合":
+            re.search(r'<div class="stats-grid">.*id="h-mates".*id="h-combos"', team_cards, re.S) is not None
+            and 'id="h-weapons"' not in team_cards and 'id="h-legends"' not in team_cards,
+        "卡片上的队友：一起打几局、场均名次、RP 走势（累计）；下面一行是所有对局的场均名次": peek_rows(team_cards, "h-mates") == [
             ["阿亮亮", "12 局", liang[3] if liang else None, "+89"], ["小白", "4 局", "4.0", "−20"]]
-            and f'所有对局：场均名次 <span class="num">{ref["avg_place"]}</span>' in cards,
-        "卡片上的传奇：局数、名次分布、场均名次": [r[:2] + r[3:] for r in peek_rows(cards, "h-legends")] == [
-            [r[0], r[1], r[5]] for r in legends],
-        "行都列出来了：右下角写\"查看完整表格\"，链接带着范围": (
-            '<a class="peek-more" href="/stats/mates?range=all">' in cards
-            and '<a class="peek-more" href="/stats/legends?range=all">' in cards and "查看完整表格" in cards),
+            and f'所有对局：场均名次 <span class="num">{ref["avg_place"]}</span>' in team_cards,
+        "传奇数据只列当前模式的传奇，不再混入其他模式":
+            [r[0] for r in table_rows(stats_pubs, "legend-data-table")] == ["恶灵"]
+            and [r[0] for r in table_rows(stats_wild, "legend-data-table")] == ["寻血猎犬", "罗芭"]
+            and [r[0] for r in table_rows(stats_other, "legend-data-table")] == ["命脉"]
+            and [r[0] for r in table_rows(stats_ranked, "legend-data-table")] == ["罗芭"],
+        "组队卡片仍保留“查看完整表格”链接；传奇已经整表列出，不再有详情跳转": (
+            '<a class="peek-more" href="/stats/mates?range=all">' in team_cards
+            and "/stats/legends?range=all" not in cards
+            and "查看完整表格" in team_cards),
         "没有武器的范围：卡片上写明，没有链接": "这个范围里还没有记下武器" in cards and "/stats/weapons" not in cards,
-        "卡片最多列 5 行，\"查看全部 7 个传奇\"打开完整的表格（7 个）": (
-            [r[0] for r in peek_rows(many, "h-legends")] == sorted(seven)[:5]  # 局数一样时按名字排
-            and "查看全部 <span class=\"num\">7</span> 个传奇" in many
-            and [r[0] for r in table_rows(many_full, "legends-table")[1:]] == sorted(seven)),
-        "完整的表格：\"← 数据\"回到卡片那页（带范围），没有\"我的 / 全体玩家\"切换，导航里\"数据\"还是选中的": (
-            '<a class="back-link" href="/stats?range=all">' in everything and "stats-tabs" not in everything
-            and 'class="active"' in re.findall(r'<a href="/stats"[^>]*>', everything)[0]),
-        "完整的表格：范围按钮留在这一页": 'href="/stats/mates"' in everything and 'href="/stats/mates?range=all"' in everything,
+        "传奇数据直接列出当前模式全部 7 个传奇（不再只列 5 行）": (
+            [r[0] for r in table_rows(many, "legend-data-table")] == sorted(seven)
+            and [r[0] for r in table_rows(many_full, "legend-data-table")] == sorted(seven)),
+        "完整的表格返回对应二级标签并保留范围，没有顶部标签，导航里\"数据\"还是选中的": (
+            back_href(mates_detail) == "/stats?view=team&range=all"
+            and back_href(legends_detail) == "/stats?range=all"
+            and "stats-tabs" not in everything
+            and active_sub(mates_detail) == ["组队统计"]
+            and active_sub(legends_detail) == ["个人统计"]),
+        "完整的表格：范围按钮留在这一页，组队详情保留组队状态":
+            link_has(mates_detail, "/stats/mates", view="team")
+            and link_has(mates_detail, "/stats/mates", view="team", range="all")
+            and link_has(legends_detail, "/stats/legends")
+            and link_has(legends_detail, "/stats/legends", range="all"),
         "不认识的完整表格：404": unknown == 404,
         "没有一起打过 2 局的队友：写明，不出空表（卡片和完整的表格都是）": all(
             "还没有一起打过 2 局以上的队友" in p and "mates-table" not in p and "<table" not in p.split('id="h-mates"')[1].split("</section>")[0]
-            for p in (lonely, lonely_mates)),
+            for p in (lonely_team, lonely_mates)),
         "改了名按 ID 算同一个人（12 局），显示最近用的名字": liang is not None and liang[1] == "12 局"
                                                   and cells(everything, "阿亮") is None and cells(everything, "阿 亮") is None,
         "鼠标停在名字上能看到 ID": 'title="ID 111"' in everything,
         "没有 ID 的行按名字对上 ID；同一局读出两次只算一次（小白 4 局）": bai is not None and bai[1] == "4 局",
         "只一起打过 1 局的不列": cells(everything, "路人") is None,
-        "队友表下只有一句提示（悬停看 ID），没有别的说明": re.findall(r'<p class="stats-note">(.*?)</p>', everything, re.S)
+        "队友表下只有一句提示（悬停看 ID），没有别的说明": re.findall(r'<p class="stats-note">(.*?)</p>', mates_detail, re.S)
                                                  == ["*将鼠标停在队友名字上可以看到ID"],
-        "没有可列的队友时不显示这句提示": "stats-note" not in lonely,
+        "没有可列的队友时不显示这句提示": "将鼠标停在队友名字上可以看到ID" not in lonely_team
+                                  and "将鼠标停在队友名字上可以看到ID" not in lonely_mates,
         "队友的冠军是自己的名次（阿亮那 12 局有 1 次冠军）": liang is not None and liang[2] == "1 次 8%",
         "队友的场均 RP 只算排位局（小白 4 局里只有 1 局排位 −20）": bai is not None and bai[4] == "−20",
         "队友的场均名次不算没读到名次的局（小白：1、3、8 → 4.0）": bai is not None and bai[3] == "4.0",
         "近 30 局：前 12 局的队友不在里面": cells(recent_mates, "阿亮亮") is None and cells(recent_mates, "小白") is not None
                                          and [r[0] for r in peek_rows(recent, "h-mates")] == ["小白"],
-        "参照行（全部）和总览页的统计数字一样（RP 走势那一格空着）": cells(everything, "所有对局") == [
-            "所有对局 参照", f"{ref['games']} 局", f"{ref['wins']} 次 {ref['win_rate']}", ref["avg_place"], ref["avg_rp"], ""]
+        "参照行（全部）和总览页的统计数字一样（没有伤害/击杀占比和走势时写 —）": cells(everything, "所有对局") == [
+            "所有对局 参照", f"{ref['games']} 局", f"{ref['wins']} 次 {ref['win_rate']}", ref["avg_place"], ref["avg_rp"], "—", "—", ""]
                                          and stat_values["场均名次"] == ref["avg_place"]
                                          and f">{stat_values['场均伤害']}<" in overview_all,
-        "传奇表现：每个传奇都列出（不合并成\"其他\"），按局数从多到少": [r[0] for r in legends] == ["罗芭", "恶灵", "命脉", "寻血猎犬"],
-        "没认出传奇的局写明几局": "另有 1 局没认出传奇" in everything,
-        "读不到写\"—\"不写 0：恶灵都是匹配，没有 RP": len(legends) > 1 and legends[1][8] == "—",
-        "恶灵的场均击杀不算没读到的局（5、2 → 3.5）": len(legends) > 1 and legends[1][6] == "3.5",
-        "名次分布的横条有文字说明（读屏软件、悬停）": re.search(r'aria-label="冠军 1 局，第 2–3 名 \d+ 局', everything) is not None,
+        "传奇统计标题不带副文本，不显示没认出传奇的局数、每项样本局数和表下说明":
+            '<h2 id="h-legends">传奇统计' in legends_detail
+            and "另有 1 局没认出传奇" not in legends_detail
+            and "每项按各自读到的局计算" not in legends_detail
+            and "stats-sub" not in legends_detail.split('id="h-legends"')[1].split("</section>")[0]
+            and "stats-note" not in legends_detail.split('id="h-legends"')[1].split("</section>")[0],
+        "读不到写\"—\"不写 0：恶灵都是匹配，没有 RP": table_rows(stats_pubs, "legend-data-table")[0][7].startswith("—"),
+        "恶灵的场均击杀不算没读到的局（5、2 → 3.5）": table_rows(stats_pubs, "legend-data-table")[0][5].startswith("3.5"),
         "只看大号时没有小号的队友": "小黑" not in everything,
         "\"全部账号\"时算上小号的局（小白 5 局）": (cells(all_accounts, "小白") or [None, None])[1] == "5 局",
-        "传奇组合：没有认出全队传奇的局时写明": "还没有认出全队传奇的对局" in lonely,
+        "传奇组合：没有认出全队传奇的局时写明": "还没有认出全队传奇的对局" in lonely_team,
         "没有可列的队友时也没有 RP 走势的大图": "h-curves" not in lonely_mates,
-        "数据页的模式筛选：全部、排位、匹配、外卡、其他（没有大逃杀、未知）":
+        "个人统计的模式筛选只留排位、匹配、外卡、其他，没有全部":
             re.findall(r">([^<>]+)</a>", re.findall(r'aria-label="模式">(.*?)</div>', stats_wild, re.S)[0])
-            == ["全部", "排位", "匹配", "外卡", "其他"],
-        "六维图只算排位：全部、排位时有；选了匹配、外卡、其他时没有（不画空卡片）":
+            == ["排位", "匹配", "外卡", "其他"],
+        "六维图默认排位时有；选了匹配、外卡、其他时没有（不画空卡片）":
             all('id="radar-card"' in html for html in (stats_all, stats_ranked))
             and not any('id="radar-card"' in html for html in (stats_pubs, stats_wild, stats_other)),
         "总览页支持模式筛选，联动统计横栏与传奇表现，切换范围和自选日期保留 mode，且排位专属模块标示仅排位":
@@ -703,11 +990,11 @@ def main():
         "按模式筛：排位、匹配、外卡、其他加起来是全部；没认出模式的那局算其他":
             sum(mode_counts[key] for key in ("ranked", "pubs", "wildcard", "other")) == mode_counts[None]
             and mode_counts["other"] == 1,
-        "外卡筛选：只列出外卡的局（罗芭、寻血猎犬各 1 局；局数一样时场均名次好的在前）":
-            [r[0] for r in peek_rows(stats_wild, "h-legends")] == ["寻血猎犬", "罗芭"],
-        "其他筛选：只列出没认出模式的局（命脉 1 局）":
-            [r[0] for r in peek_rows(stats_other, "h-legends")] == ["命脉"],
-        "匹配筛选里没有外卡和没认出模式的局": [r[0] for r in peek_rows(stats_pubs, "h-legends")] == ["恶灵"],
+        "外卡筛选：只列出外卡的传奇（罗芭、寻血猎犬各 1 局；局数一样时按名字排）":
+            [r[0] for r in table_rows(stats_wild, "legend-data-table")] == ["寻血猎犬", "罗芭"],
+        "其他筛选：只列出没认出模式的传奇（命脉 1 局）":
+            [r[0] for r in table_rows(stats_other, "legend-data-table")] == ["命脉"],
+        "匹配筛选里没有外卡和没认出模式的传奇": [r[0] for r in table_rows(stats_pubs, "legend-data-table")] == ["恶灵"],
         "近 30 局先筛模式再取（外卡两局都在近 30 局里）": len(br_order) == mode_counts["wildcard"],
         "总览页保留 RP 走势和六维图": "RP 走势" in overview_all and "radar" in overview_all.lower(),
         "战绩页也是同一套模式筛选：排位、匹配、外卡、其他加起来是全部，没认出模式的算其他":
@@ -715,7 +1002,8 @@ def main():
             and matches_total["other"] == 1 and matches_total["wildcard"] == 2,
         **mode_parity_checks(path),
         **combos,
-        **curve_checks(everything, cards, recent_mates, ref),
+        **curve_checks(everything, team_cards, recent_mates, ref),
+        **detail,
         **map_checks(),
         **duos_checks(),
         **kd_checks(),
