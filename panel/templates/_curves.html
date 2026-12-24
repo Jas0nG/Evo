@@ -22,7 +22,7 @@
 {# 完整表格页上面的大图：前 5 个人一人一条线，灰色虚线是所有对局的平均。鼠标停在图上（或用方向键）逐局看 #}
 {% macro curve_card(chart, range_label, min_games) %}
 <section class="card curve-card" aria-labelledby="h-curves">
-  <div class="card-head"><h2 id="h-curves">和队友一起的 RP 走势 · {{ range_label }}</h2></div>
+  <div class="card-head"><h2 id="h-curves">和队友一起的 RP 走势{{ range_label }}</h2></div>
   {% if chart %}
   <div class="curve-key">
     {% for s in chart.series %}
