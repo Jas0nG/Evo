@@ -1,0 +1,38 @@
+{#- 数据页组队统计的队友摘要：最常一起打、最佳双排（场均名次）、最稳定（名次标准差）。
+    picks 来自 panel_charts.teammate_highlights，三项都可能为 None。 -#}
+{% from "_stats_card.html" import card_head %}
+
+{% macro mate_picks_card(picks, range_label, min_stable) -%}
+<section class="card stats-card" aria-labelledby="h-mate-picks">
+  {{ card_head('h-mate-picks', '队友摘要' ~ range_label) }}
+  <div class="mate-pick-grid">
+    <div class="mate-pick">
+      <div class="stat-label">最常一起打</div>
+      {% if picks and picks.most %}
+      <div class="stat-value stats-name">{{ picks.most.name }}</div>
+      <div class="stat-sub">{{ picks.most.games }} 局 · 场均第 {{ picks.most.avg_place }} 名</div>
+      {% else %}
+      <div class="stat-value">—</div><div class="stat-sub">还没有一起打过 2 局的队友</div>
+      {% endif %}
+    </div>
+    <div class="mate-pick">
+      <div class="stat-label">最佳双排 <span class="stats-sub-inline">按场均名次</span></div>
+      {% if picks and picks.best %}
+      <div class="stat-value stats-name">{{ picks.best.name }}</div>
+      <div class="stat-sub">场均第 {{ picks.best.avg_place }} 名 · 胜率 {{ picks.best.win_rate }} · {{ picks.best.games }} 局</div>
+      {% else %}
+      <div class="stat-value">—</div><div class="stat-sub">还没有足够的名次数据</div>
+      {% endif %}
+    </div>
+    <div class="mate-pick">
+      <div class="stat-label">最稳定队友 <span class="stats-sub-inline">名次波动最小</span></div>
+      {% if picks and picks.stable %}
+      <div class="stat-value stats-name">{{ picks.stable.name }}</div>
+      <div class="stat-sub">波动 ±{{ '%.1f'|format(picks.stable.place_std) }} 名 · {{ picks.stable.place_n }} 局有名次</div>
+      {% else %}
+      <div class="stat-value">—</div><div class="stat-sub">至少一起打 {{ min_stable }} 局有名次后才能判断</div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{%- endmacro %}
