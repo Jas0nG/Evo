@@ -26,7 +26,7 @@
 .theme-fade * { transition: none !important; }
 
 /* 2. 鼠标悬停、按下 */
-.nav a, .side-btn, .seg a, .seg label, .btn, .icon-btn, .win-btn, .banner-warn, .source-link {
+.nav a, .nav-group-toggle, .side-btn, .seg a, .seg label, .btn, .icon-btn, .win-btn, .banner-warn, .source-link {
   transition: color 0.15s, background-color 0.15s, border-color 0.15s;
 }
 .matches tr.row { transition: background-color 0.12s; }
