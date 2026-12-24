@@ -638,6 +638,16 @@ def weapon_totals(holds, after, match_ids):
     return seconds, played
 
 
+def weapon_pickups(holds, after, match_ids):
+    """这几局里每把武器被拿起的次数：只算拿在手上的时间至少有一部分在 after 秒以后的段；
+    和 counted_weapon_seconds 同一套门槛，同一局换回同一把武器算两次。"""
+    out = {}
+    for h in holds:
+        if h["match_id"] in match_ids and h["end_s"] - max(h["start_s"], after) > 0:
+            out[h["weapon"]] = out.get(h["weapon"], 0) + 1
+    return out
+
+
 # ---------- 大厅读数（见 lobby.py、calibration.py） ----------
 
 def save_lobby(conn, reading):
