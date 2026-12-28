@@ -658,17 +658,22 @@ def detail_checks():
     shares = panel_charts.teammate_shares(team_rows, team_mates)
     mates_table = panel_charts.teammate_table(team_rows, team_mates)
     picks_rows = [
-        row(1, "2026-10-01 10:00:00", placement=5),
-        row(2, "2026-10-01 11:00:00", placement=6),
-        row(3, "2026-10-01 12:00:00", placement=7),
-        row(4, "2026-10-01 13:00:00", placement=1),
-        row(5, "2026-10-01 14:00:00", placement=10),
-        row(6, "2026-10-01 15:00:00", placement=2),
-        row(7, "2026-10-01 16:00:00", placement=9),
+        row(1, "2026-10-01 10:00:00", placement=5, kills=3, damage=900, rp_delta=10),
+        row(2, "2026-10-01 11:00:00", placement=6, kills=2, damage=700, rp_delta=15),
+        row(3, "2026-10-01 12:00:00", placement=7, kills=1, damage=400),
+        row(4, "2026-10-01 13:00:00", placement=1, kills=5, damage=1200, rp_delta=-30),
+        row(5, "2026-10-01 14:00:00", placement=10, kills=0, damage=200, rp_delta=-5),
+        row(6, "2026-10-01 15:00:00", placement=2, kills=4, damage=1000, rp_delta=20),
+        row(7, "2026-10-01 16:00:00", placement=9, kills=1, damage=300, rp_delta=-10),
     ]
     picks_mates = [
-        *({"match_id": i, "name": "乙", "player_id": "b"} for i in (1, 2, 3)),
-        *({"match_id": i, "name": "丙", "player_id": "c"} for i in (4, 5, 6, 7)),
+        {"match_id": 1, "name": "乙", "player_id": "b", "damage": 100, "kills": 1},
+        {"match_id": 2, "name": "乙", "player_id": "b", "damage": 200, "kills": 2},
+        {"match_id": 3, "name": "乙", "player_id": "b", "damage": 300, "kills": 3},
+        {"match_id": 4, "name": "丙", "player_id": "c", "damage": 1500, "kills": 8},
+        {"match_id": 5, "name": "丙", "player_id": "c", "damage": 800, "kills": 5},
+        {"match_id": 6, "name": "丙", "player_id": "c", "damage": 200, "kills": 1},
+        {"match_id": 7, "name": "丙", "player_id": "c", "damage": 900, "kills": 6},
     ]
     picks = panel_charts.teammate_highlights(panel_charts.teammate_table(picks_rows, picks_mates))
     return {
@@ -739,8 +744,15 @@ def detail_checks():
         "队友完整表里也算出每个队友对应你的伤害/击杀占比":
             next(m for m in mates_table if m["name"] == "甲")["you_damage_share"]["text"] == "37%"
             and next(m for m in mates_table if m["name"] == "甲")["you_kill_share"]["text"] == "40%",
-        "三项队友摘要分别给出最常一起打、最佳双排、最稳（3 局以上名次波动）":
-            picks["most"]["name"] == "丙" and picks["best"]["name"] == "丙" and picks["stable"]["name"] == "乙",
+        "五项队友摘要：最常一起打（丙）、上分最多（乙 +25）、掉分最多（丙 −25）、最 Carry（丙）、躺赢（乙）":
+            picks["most"]["name"] == "丙" and picks["gain"]["name"] == "乙"
+            and picks["gain"]["rp_total"] == "+25" and picks["loss"]["name"] == "丙"
+            and picks["loss"]["rp_total"] == "−25" and picks["carry"]["name"] == "丙"
+            and picks["carried"]["name"] == "乙"
+            and picks["carry"]["you_damage_share"]["text"] == "44%"
+            and picks["carry"]["you_kill_share"]["text"] == "33%"
+            and picks["carried"]["you_damage_share"]["text"] == "77%"
+            and picks["carried"]["you_kill_share"]["text"] == "50%",
     }
 
 
@@ -872,15 +884,16 @@ def main():
             "range-empty-links" in team_today and link_has(team_today, "/stats", view="team", range="all"),
         "分类分流：个人统计只有个人统计卡片，组队统计只有组队统计卡片":
             all(f'id="{heading}"' in cards for heading in ("h-combat", "h-records", "h-maps", "h-time", "h-weapons", "h-legends"))
-            and all(f'id="{heading}"' not in cards for heading in ("h-shares", "h-mate-picks", "h-mates", "h-combos"))
-            and all(f'id="{heading}"' in team_cards for heading in ("h-shares", "h-mate-picks", "h-mates", "h-combos"))
+            and all(f'id="{heading}"' not in cards for heading in ("h-mate-picks", "h-mates", "h-combos"))
+            and 'id="h-shares"' not in cards and 'id="h-shares"' not in team_cards
+            and all(f'id="{heading}"' in team_cards for heading in ("h-mate-picks", "h-mates", "h-combos"))
             and all(f'id="{heading}"' not in team_cards for heading in ("h-combat", "h-records", "h-maps", "h-time", "h-weapons", "h-legends")),
         "所有卡片标题都带范围后缀（默认本赛季也写「· 本赛季」），时段说明字段和数据表已移除":
             all(f"{title} · 本赛季" in default_stats for title in (
                 "六维图", "总览", "地图统计", "传奇统计", "最常用武器", "个人纪录", "时段表现"))
             and "按对局结束时间（本机时区）分到 00–23" not in default_stats
             and "时段表现 · 全部" in cards
-            and all(f"{title} · 全部" in team_cards for title in ("你与队友占比", "队友摘要", "常一起玩的队友", "传奇组合"))
+            and all(f"{title} · 全部" in team_cards for title in ("队友摘要", "常一起玩的队友", "传奇组合"))
             and "查看每小时数据表" not in cards and 'class="time-data"' not in cards,
         "个人统计卡片按总览、六维图、地图、传奇、武器、个人纪录、其他统计的顺序排列":
             cards.find('id="h-combat"') < cards.find('id="radar-card"')
@@ -901,8 +914,13 @@ def main():
             and cards.count('class="chart-axis"') >= 2
             and all(f'id="time-metric-{key}"' in cards for key in ("kd", "damage", "games", "rp"))
             and "RP 变化" in cards and "查看每小时数据表" not in cards and 'class="time-data"' not in cards,
-        "组队统计卡片都在：你和队友占比、队友摘要":
-            "你与队友占比" in team_cards and "队友摘要" in team_cards and "最常一起打" in team_cards,
+        "组队统计第一张是五项队友摘要，移除了你与队友占比":
+            "你与队友占比" not in team_cards
+            and "队友摘要" in team_cards
+            and all(label in team_cards for label in (
+                "最常一起打的队友", "上分最多的队友", "掉分最多的队友", "最 Carry 的队友", "躺赢队友"))
+            and all(f'data-mate-pick="{key}"' in team_cards for key in ("most", "gain", "loss", "carry", "carried"))
+            and team_cards.count('class="mate-pick"') == 5,
         "队友完整表新增你的伤害占比和击杀占比两列":
             "你的伤害占比" in everything and "你的击杀占比" in everything,
         "没有对局：显示\"还没有任何对局记录\"": "还没有任何对局记录" in empty,
@@ -919,8 +937,9 @@ def main():
             and '<th scope="col">平均击倒伤害</th>' in cards
             and '<th scope="col" class="right">平均击倒伤害</th>' in legends_detail
             and "每次击倒伤害" not in cards and "每次击倒伤害" not in legends_detail,
-        "组队统计两列卡片：常一起玩的队友、传奇组合":
-            re.search(r'<div class="stats-grid">.*id="h-mates".*id="h-combos"', team_cards, re.S) is not None
+        "组队统计第二、三张整宽横放卡片依次是常一起玩的队友、传奇组合":
+            team_cards.find('id="h-mate-picks"') < team_cards.find('id="h-mates"') < team_cards.find('id="h-combos"')
+            and 'class="stats-grid"' not in team_cards
             and 'id="h-weapons"' not in team_cards and 'id="h-legends"' not in team_cards,
         "卡片上的队友：一起打几局、场均名次、RP 走势（累计）；下面一行是所有对局的场均名次": peek_rows(team_cards, "h-mates") == [
             ["阿亮亮", "12 局", liang[3] if liang else None, "+89"], ["小白", "4 局", "4.0", "−20"]]

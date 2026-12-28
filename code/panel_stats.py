@@ -71,8 +71,8 @@ def map_table(rows):
 @routes.route("/stats/<part>")
 def stats(part=None):
     """数据页：左侧「数据」下面分个人统计 / 组队统计 / 全体玩家 / 历史赛季，页面顶部不再重复摆标签。
-    个人统计页只在 cards 页展示个人 KD、效率/生存、纪录、六维图、地图、时段、武器、传奇；组队统计页展示
-    你与队友占比、队友摘要、常一起玩的队友和传奇组合。每张卡片可打开完整表格（/stats/<part>），返回对应入口。
+    个人统计页只在 cards 页展示个人 KD、效率/生存、纪录、六维图、地图、时段、武器、传奇；组队统计页按顺序展示
+    队友摘要、常一起玩的队友和传奇组合三张整宽卡片。每张卡片可打开完整表格（/stats/<part>），返回对应入口。
     view=all 是全体玩家（stats_everyone），view=team 是组队统计；默认是个人统计。"""
     view = request.args.get("view")
     if view == "all":
@@ -115,7 +115,7 @@ def stats(part=None):
     calendar = play_calendar(in_range, range_key) if personal_main else None
     records = personal_records(in_range) if personal_main else []
     time_rows = time_of_day_stats(in_range) if personal_main else []
-    shares = teammate_shares(in_range, all_mates) if team_view and part in (None, "mates") else None
+    shares = teammate_shares(in_range, all_mates) if team_view and part == "mates" else None
     mate_picks = teammate_highlights(mates) if team_view and part in (None, "mates") else None
     view_arg = "team" if team_view else None
     mode_arg = mode_key if team_view else (None if mode_key == modes.RANKED else mode_key)

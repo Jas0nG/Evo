@@ -4,7 +4,6 @@
 
 import json
 import math
-import statistics
 from datetime import date, datetime, timedelta
 
 import game_lang
@@ -391,8 +390,7 @@ def teammate_table(rows, mates):
     认人：有 ID 按 ID（改了名也认得出）；没有 ID 的行（没有总结页的局）按名字找用过这个名字的 ID，找不到就按名字算一个人。
     显示的名字：最近 MATE_NAME_GAMES 局里用得最多的（一样多时用最近的）——改名几局后就换成新名字，识别偶尔读错一个字也不影响。
 
-    还保留队友自己的伤害/击杀，算“和你一起时你的占比”；名次标准差用来判断“最稳定队友”：
-    名次波动越小越稳定，至少要有 3 局有名次才参评。"""
+    还保留队友自己的伤害/击杀，算“和你一起时你的占比”。"""
     games = {r["match_id"]: r for r in rows}
     id_of_name = {storage.name_key(m["name"]): m["player_id"] for m in mates if m["player_id"] and m["name"]}
     people = {}
@@ -424,7 +422,6 @@ def teammate_table(rows, mates):
             if r["rp_delta"] is not None:
                 total += r["rp_delta"]
                 steps.append({"total": total, "delta": r["rp_delta"], "when": time_text(r["ended_at"])})
-        places = [r["placement"] for r in together if r["placement"] is not None]
         own_damage = mate_damage = 0
         damage_games = 0
         own_kills = mate_kills = 0
@@ -447,12 +444,9 @@ def teammate_table(rows, mates):
             "last": time_text(together[-1]["ended_at"]),
             "order": together[-1]["ended_at"] or "",
             "rp_steps": steps,
+            "rp_sum": total if steps else None,
             "rp_total": signed(total) if steps else "—",
             "rp_total_class": "none" if not steps else ("good" if total >= 0 else "bad"),
-            "place_avg": sum(places) / len(places) if places else None,
-            "place_n": len(places),
-            "place_std": statistics.pstdev(places) if len(places) >= 2 else None,
-            "win_rate_value": (sum(1 for p in places if p == 1) / len(places)) if places else None,
             "you_damage_share": _share_text(own_damage, mate_damage, damage_games),
             "you_kill_share": _share_text(own_kills, mate_kills, kill_games),
             **group_numbers(together),
@@ -648,7 +642,6 @@ def legend_table(rows):
 
 TIME_HOURS = tuple(range(24))
 HOUR_AXIS_HOURS = (0, 3, 6, 9, 12, 15, 18, 21, 23)
-MIN_STABLE_GAMES = 3  # “最稳定队友”至少要有 3 局名次才算标准差
 
 
 def _mmss_or_dash(seconds):
@@ -1028,15 +1021,30 @@ def teammate_shares(rows, mates):
     return {"damage": damage, "kills": kills}
 
 
+def _mate_share_score(mate):
+    """组队摘要里判断最 Carry / 躺赢的比例：你的伤害占比和击杀占比的平均（有哪项算哪项）。"""
+    values = []
+    for key in ("you_damage_share", "you_kill_share"):
+        share = mate.get(key) or {}
+        if share.get("value") is not None:
+            values.append(share["value"])
+    return sum(values) / len(values) if values else None
+
+
 def teammate_highlights(mates):
-    """数据页的三项队友摘要：最常一起打、最佳双排（场均名次最好）、最稳定（名次标准差最小）。
-    mates 是 teammate_table 的结果；最佳双排和稳定都要求至少 MIN_MATE_GAMES 局，稳定还要求至少 MIN_STABLE_GAMES 局有名次。"""
+    """数据页组队统计的五项队友摘要：
+    最常一起打（局数最多）、上分最多 / 掉分最多（和该队友一起的排位 RP 合计最大 / 最小的正负项）、
+    最 Carry / 躺赢（和你一起时你的伤害占比、击杀占比取平均，最低 / 最高）。
+    mates 是 teammate_table 的结果，都已满足 MIN_MATE_GAMES；某一项没有样本时返回 None。"""
     eligible = [m for m in mates if m["games"] >= MIN_MATE_GAMES]
     most = max(eligible, key=lambda m: (m["games"], m["order"] or "")) if eligible else None
-    best_pool = [m for m in eligible if m["place_avg"] is not None]
-    best = min(best_pool, key=lambda m: (m["place_avg"], -(m["win_rate_value"] or 0), -m["games"])) if best_pool else None
-    stable_pool = [m for m in eligible if m["place_std"] is not None and m["place_n"] >= MIN_STABLE_GAMES]
-    stable = (min(stable_pool, key=lambda m: (m["place_std"], -m["games"],
-                                                m["place_avg"] if m["place_avg"] is not None else 99))
-              if stable_pool else None)
-    return {"most": most, "best": best, "stable": stable}
+    rp = [(m, m["rp_sum"]) for m in eligible if m["rp_sum"] is not None]
+    gain_pool = [(m, value) for m, value in rp if value > 0]
+    loss_pool = [(m, value) for m, value in rp if value < 0]
+    gain = max(gain_pool, key=lambda item: item[1])[0] if gain_pool else None
+    loss = min(loss_pool, key=lambda item: item[1])[0] if loss_pool else None
+    shares = [(m, _mate_share_score(m)) for m in eligible]
+    shares = [(m, value) for m, value in shares if value is not None]
+    carry = min(shares, key=lambda item: item[1])[0] if shares else None
+    carried = max(shares, key=lambda item: item[1])[0] if shares else None
+    return {"most": most, "gain": gain, "loss": loss, "carry": carry, "carried": carried}

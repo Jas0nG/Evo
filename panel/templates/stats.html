@@ -10,12 +10,13 @@
 {% from "_stats_mates.html" import mates_card, mates_table with context %}
 {% from "_stats_legends.html" import legends_table with context %}
 {% from "_stats_combos.html" import combos_card, combos_table with context %}
-{% from "_stats_insights.html" import shares_card, records_card, time_card with context %}
+{% from "_stats_insights.html" import records_card, time_card with context %}
 {% from "_stats_mate_picks.html" import mate_picks_card %}
 {% block title %}数据 · Evo{% endblock %}
 
 {# 数据页的「个人统计」「组队统计」入口在左侧「数据」下面，不在页面上方重复摆标签。
-   个人统计按固定顺序：总览 → 六维图 → 地图统计 → 传奇统计 → 最常用武器 → 个人纪录 → 其他统计数据（时段表现）。
+   个人统计按固定顺序：总览 → 六维图 → 地图统计 → 传奇统计 → 最常用武器 → 个人纪录 → 其他统计数据（时段表现）；
+   组队统计按固定顺序：队友摘要 → 常一起玩的队友 → 传奇组合，三张整宽卡片。
    每张卡片点开完整的表格（part = weapons / mates / legends / combos），返回对应入口并保留范围、模式。 #}
 {% set range_arg = none if range_key == default_range else range_key %}
 
@@ -62,14 +63,11 @@
 {# 这个范围里还没有对局（新赛季刚开始）：不摆一排空卡片，只说清楚 #}
 <div class="card empty-card range-empty">{{ range_empty_text('stats', part=part, view=view_arg, mode=mode_arg) }}</div>
 {% elif not part and team_view %}
-{{ shares_card(shares, range_label) }}
-{{ mate_picks_card(mate_picks, range_label, 3) }}
-<div class="stats-grid">
-  {# 常一起玩的队友：一起打几局、场均名次（自己的）、RP 走势（小曲线 + 累计）；"所有对局"参照缩成表下一行 #}
-  {{ mates_card(mates, peek, everyone, min_mate_games, min_curve_games, range_label, range_arg, mode_arg) }}
-  {# 传奇组合：只放三个头像（名字在悬停和读屏里）、局数、场均名次 #}
-  {{ combos_card(combos, peek, combo_all, min_combo_games, range_label, range_arg, mode_arg) }}
-</div>
+{{ mate_picks_card(mate_picks, range_label) }}
+{# 第二张整宽卡片：常一起玩的队友（一起打几局、场均名次、RP 走势小曲线；"所有对局"参照缩成表下一行） #}
+{{ mates_card(mates, peek, everyone, min_mate_games, min_curve_games, range_label, range_arg, mode_arg) }}
+{# 第三张整宽卡片：传奇组合（只放三个头像，名字在悬停和读屏里） #}
+{{ combos_card(combos, peek, combo_all, min_combo_games, range_label, range_arg, mode_arg) }}
 {% elif not part %}
 {{ combat_card(combat, calendar, range_label) }}
 {% if radar %}{{ radar_card(radar, 'big', range_label) }}{% endif %}
@@ -88,7 +86,7 @@
 {{ weapons_table(weapons, weapon_all, range_label) }}
 
 {% elif part == 'mates' %}
-{% if mates %}{{ mate_picks_card(mate_picks, range_label, 3) }}{% endif %}
+{% if mates %}{{ mate_picks_card(mate_picks, range_label) }}{% endif %}
 {# 上面是和队友一起的 RP 走势（大图）；每张表第一行是"所有对局"（参照）：和某个队友、某个传奇的数字对着看，才知道是好是坏 #}
 {% if mates %}{{ curve_card(curves, range_label, min_curve_games) }}{% endif %}
 {{ mates_table(mates, everyone, shares, min_mate_games, min_curve_games, curves, range_label) }}
