@@ -774,7 +774,13 @@ def play_calendar(rows, range_key, today=None):
         first = next((c for c in week if c["state"] != "void"), None)
         if first and int(first["date"][5:7]) != last_month:
             last_month = int(first["date"][5:7])
-            month_labels.append({"col": w, "label": CAL_MONTHS[last_month - 1]})
+            label = {"col": w, "label": CAL_MONTHS[last_month - 1]}
+            # 一年窗口从 12 月底开始时，首个月和次年 1 月只隔一周；两个标签会叠在一起。
+            # 前一个月的可见周数不足 3 周时，用后一个标签顶替它，保证月份之间留得开。
+            if month_labels and w - month_labels[-1]["col"] < 3:
+                month_labels[-1] = label
+            else:
+                month_labels.append(label)
 
     total = 0
     for week in weeks:

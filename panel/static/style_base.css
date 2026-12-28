@@ -606,6 +606,14 @@ select, input[type="text"], input[type="password"], #sidebar-auto-seconds {
 }
 .check { display: flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; }
 .check input { width: 16px; height: 16px; accent-color: var(--warn-btn); }
+@container page (max-width: 560px) {
+  /* 筛选标签整体换行：每个标签里的字不换行，空间不够时标签之间各自留 4 像素 */
+  .filters > .filter { min-width: 0; max-width: 100%; }
+  .filters .seg { flex-wrap: wrap; gap: 4px; max-width: 100%; border: 0; border-radius: 0; overflow: visible; background: transparent; }
+  .filters .seg a { flex: 0 0 auto; white-space: nowrap; padding: 6px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--card); }
+  .filters .seg a + a { border-left: 1px solid var(--border); }
+  .filters .seg a.on { background: var(--nav-on-bg); color: var(--nav-on-text); }
+}
 
 /* ---------- 按钮 ---------- */
 .btn { font: inherit; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 8px 16px; border-radius: 4px; border: 1px solid var(--input-border); background: var(--card); color: var(--text); cursor: pointer; }
@@ -652,7 +660,8 @@ select, input[type="text"], input[type="password"], #sidebar-auto-seconds {
   .table-scroll-top::-webkit-scrollbar-thumb { background: var(--table-scroll-thumb); border-radius: 999px; }
   .table-scroll-top::-webkit-scrollbar-track { background: var(--table-scroll-track); }
 }
-table.matches { width: 100%; min-width: 900px; border-collapse: collapse; }
+table.matches { width: 100%; min-width: 0; border-collapse: collapse; }
+.matches th, .matches tr.row > td, .matches tr.cal-row > td, .matches tr.mate-row > td { white-space: nowrap; }
 .matches th { padding: 14px 12px; font-weight: 500; font-size: 12px; color: var(--muted); text-align: left; }
 .matches th.right { text-align: right; }
 .matches td { padding: 12px; }
@@ -667,6 +676,17 @@ table.matches { width: 100%; min-width: 900px; border-collapse: collapse; }
 #favorite-note .btn { color: var(--nav-on-text); background: var(--nav-on-bg); }
 #favorite-note .btn-text { font-size: 20px; }
 .matches .last { padding-right: 20px; }
+@container page (max-width: 960px) {
+  /* 窗口最窄（960）侧栏展开时内容区约 650：收紧列距，九列仍能完整显示；再窄才在卡片里横滚 */
+  .matches th, .matches tr.row > td, .matches tr.cal-row > td, .matches tr.mate-row > td { padding: 10px 6px; }
+  .matches .first { padding-left: 12px; }
+  .matches .last { padding-right: 12px; }
+}
+@container page (max-width: 700px) {
+  .matches th, .matches tr.row > td, .matches tr.cal-row > td, .matches tr.mate-row > td { padding: 8px 6px; font-size: 12px; }
+  .matches .first { padding-left: 8px; }
+  .matches .last { padding-right: 8px; }
+}
 .matches tr.row { border-top: 1px solid var(--row-border); cursor: pointer; }
 .matches tr.row:hover { background: var(--nav-on-bg); }
 .matches tr.review { background: var(--warn-bg); border-top-color: var(--warn-border); }

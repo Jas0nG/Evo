@@ -615,6 +615,8 @@ def detail_checks():
         [row(1, "2026-10-03 10:00:00")], "today", today=calendar_today)
     calendar_recent = panel_charts.play_calendar(
         [row(1, "2026-09-25 10:00:00"), row(2, "2026-09-30 12:00:00")], "30", today=calendar_today)
+    calendar_year_end = panel_charts.play_calendar(
+        [row(1, "2026-12-27 10:00:00")], "all", today=date(2026, 12, 28))
     dense_rows = [row(i, f"{datetime(2026, 1, 1) + timedelta(days=i):%Y-%m-%d} 10:00:00",
                       placement=5, kills=1, damage=100 + i) for i in range(80)]
     dense = panel_charts.combat_summary(dense_rows)
@@ -692,6 +694,11 @@ def detail_checks():
             and cal_cell(calendar_today_only, date(2026, 10, 3))["games"] == 1
             and cal_cell(calendar_recent, date(2026, 9, 24))["state"] == "out"
             and cal_cell(calendar_recent, date(2026, 9, 26))["state"] == "empty",
+        "日历从 12 月底开始时，首个月只剩不到 3 周就不标它，避免和 1 月叠在一起":
+            calendar_year_end["months"][0]["label"] == "Jan"
+            and len(calendar_year_end["months"]) == 12
+            and all(b["col"] - a["col"] >= 3
+                    for a, b in zip(calendar_year_end["months"], calendar_year_end["months"][1:])),
         "折线数据点超过 32 个时 Dot 只画等距抽样，保留首尾且悬停仍可看每一局":
             len(dense["charts"]["kd"]["points"]) == 80
             and len(dense["charts"]["kd"]["dot_indexes"]) == 32
