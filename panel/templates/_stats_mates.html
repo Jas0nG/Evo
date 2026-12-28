@@ -1,6 +1,6 @@
-{#- 数据页组队统计的常一起玩的队友：卡片（一起打几局、场均名次、RP 走势的小曲线，下面一行是所有对局的场均名次）
-   和完整表格（冠军、场均 RP、小曲线；第一行是"所有对局"参照）两种写法，拆成一个文件。
-   小曲线在 _curves.html（大图也在那里，完整表格页上面那张，调用留在 stats.html 上），这里只有卡片和表格。
+{#- 数据页组队统计的常一起玩的队友：stats?view=team 上默认列 4 人，右下角「查看更多」进 /stats/mates 看全部好友。
+   两张表用同一组列：队友、局数、捍卫者、场均名次、场均伤害（你的 / 他的）、场均K/D（你的 / 他的）、RP 走势。
+   小曲线在 _curves.html（大图也在那里，全部好友页上面那张，调用留在 stats.html 上），这里只有卡片和表格。
    用 {% from "_stats_mates.html" import mates_card, mates_table %} 导入；everyone 是这个范围里的所有对局（panel_app.group_numbers）。 -#}
 {% from "_stats_card.html" import card_head %}
 {% from "_curves.html" import spark_cell, spark_head, curve_script %}
@@ -11,14 +11,25 @@
   {{ card_head('h-mates', '常一起玩的队友' ~ range_label) }}
   {% if mates %}
   <div class="table-wrap">
-    <table class="stats-table peek-table">
-      <thead><tr><th scope="col">队友</th><th scope="col" class="right">一起打</th><th scope="col" class="right">场均名次</th>{{ spark_head(min_curve_games) }}</tr></thead>
+    <table class="stats-table peek-table mates-card-table">
+      <thead><tr>
+        <th scope="col">队友</th>
+        <th scope="col" class="right">局数</th>
+        <th scope="col" class="right">捍卫者</th>
+        <th scope="col" class="right">场均名次</th>
+        <th scope="col" class="right" title="只算你和他同时读到伤害的对局">场均伤害<span class="pair-hint">你的 / 他的</span></th>
+        <th scope="col" class="right" title="只算你和他同时读到击杀且名次读到的对局；阵亡 = 局数 − 冠军局数">场均K/D<span class="pair-hint">你的 / 他的</span></th>
+        {{ spark_head(min_curve_games) }}
+      </tr></thead>
       <tbody>
         {% for m in mates[:peek] %}
         <tr>
-          <th scope="row"><span class="stats-name">{{ m.name }}</span></th>
-          <td class="right"><span class="num">{{ m.games }}</span> 局</td>
+          <th scope="row"><span class="stats-name"{% if m.player_id %} title="ID {{ m.player_id }}"{% endif %}>{{ m.name }}</span></th>
+          <td class="right num">{{ m.games }}</td>
+          <td class="right"><span class="num">{{ m.wins }}</span> 次 <span class="muted num">{{ m.win_rate }}</span></td>
           <td class="right num">{{ m.avg_place }}</td>
+          <td class="right num"><span class="pair-you">{{ m.avg_damage_you }}</span><span class="pair-sep"> / </span><span class="pair-him">{{ m.avg_damage_mate }}</span></td>
+          <td class="right num"><span class="pair-you">{{ m.kd_you }}</span><span class="pair-sep"> / </span><span class="pair-him">{{ m.kd_mate }}</span></td>
           {{ spark_cell(m) }}
         </tr>
         {% endfor %}
@@ -26,14 +37,14 @@
     </table>
   </div>
   <p class="peek-ref">所有对局：场均名次 <span class="num">{{ everyone.avg_place }}</span></p>
-  {{ peek_foot(url_for('stats', part='mates', range=range_arg, mode=mode_arg), '常一起玩的队友', mates|length, '人') }}
+  {{ peek_foot(url_for('stats', part='mates', range=range_arg, mode=mode_arg), '常一起玩的队友', mates|length, '人', more_label='查看更多') }}
   {% else %}
   <div class="stats-empty">这个范围里还没有一起打过 {{ min_mate_games }} 局以上的队友</div>
   {% endif %}
 </section>
 {%- endmacro %}
 
-{% macro mates_table(mates, everyone, shares, min_mate_games, min_curve_games, curves, range_label) -%}
+{% macro mates_table(mates, min_mate_games, min_curve_games, curves, range_label) -%}
 <section class="card stats-card" aria-labelledby="h-mates">
   {{ card_head('h-mates', '常一起玩的队友' ~ range_label) }}
   {% if mates %}
@@ -42,38 +53,26 @@
       <thead>
         <tr>
           <th scope="col">队友</th>
-          <th scope="col" class="right">一起打</th>
-          <th scope="col" class="right">冠军</th>
+          <th scope="col" class="right">局数</th>
+          <th scope="col" class="right">捍卫者</th>
           <th scope="col" class="right">场均名次</th>
-          <th scope="col" class="right">场均 RP</th>
-          <th scope="col" class="right" title="和这个队友一起的局里，你的伤害 ÷（你 + 这个队友）">你的伤害占比</th>
-          <th scope="col" class="right" title="和这个队友一起的局里，你的击杀 ÷（你 + 这个队友）">你的击杀占比</th>
+          <th scope="col" class="right" title="只算你和他同时读到伤害的对局">场均伤害<span class="pair-hint">你的 / 他的</span></th>
+          <th scope="col" class="right" title="只算你和他同时读到击杀且名次读到的对局；阵亡 = 局数 − 冠军局数">场均K/D<span class="pair-hint">你的 / 他的</span></th>
           {{ spark_head(min_curve_games) }}
         </tr>
       </thead>
       <tbody>
-        <tr class="ref-row">
-          <th scope="row">所有对局<span class="stats-sub">参照</span></th>
-          <td class="right"><span class="num">{{ everyone.games }}</span> 局</td>
-          <td class="right"><span class="num">{{ everyone.wins }}</span> 次<span class="stats-rate num">{{ everyone.win_rate }}</span></td>
-          <td class="right num">{{ everyone.avg_place }}</td>
-          <td class="right num rp-{{ everyone.rp_class }}">{{ everyone.avg_rp }}</td>
-          <td class="right num">{{ shares.damage.text if shares and shares.damage.games else '—' }}</td>
-          <td class="right num">{{ shares.kills.text if shares and shares.kills.games else '—' }}</td>
-          <td></td>
-        </tr>
         {% for m in mates %}
         <tr{% if m.slot is not none %} data-hl="{{ m.slot }}"{% endif %}>
           <th scope="row">
             <span class="stats-name"{% if m.player_id %} title="ID {{ m.player_id }}"{% endif %}>{{ m.name }}</span>
             <span class="stats-sub">上次一起：{{ m.last }}</span>
           </th>
-          <td class="right"><span class="num">{{ m.games }}</span> 局</td>
-          <td class="right"><span class="num">{{ m.wins }}</span> 次<span class="stats-rate num">{{ m.win_rate }}</span></td>
+          <td class="right num">{{ m.games }}</td>
+          <td class="right"><span class="num">{{ m.wins }}</span> 次 <span class="muted num">{{ m.win_rate }}</span></td>
           <td class="right num">{{ m.avg_place }}</td>
-          <td class="right num rp-{{ m.rp_class }}">{{ m.avg_rp }}</td>
-          <td class="right"><span class="num">{{ m.you_damage_share.text }}</span>{% if m.you_damage_share.games %}<span class="stats-sub">{{ m.you_damage_share.games }} 局</span>{% endif %}</td>
-          <td class="right"><span class="num">{{ m.you_kill_share.text }}</span>{% if m.you_kill_share.games %}<span class="stats-sub">{{ m.you_kill_share.games }} 局</span>{% endif %}</td>
+          <td class="right num"><span class="pair-you">{{ m.avg_damage_you }}</span><span class="pair-sep"> / </span><span class="pair-him">{{ m.avg_damage_mate }}</span></td>
+          <td class="right num"><span class="pair-you">{{ m.kd_you }}</span><span class="pair-sep"> / </span><span class="pair-him">{{ m.kd_mate }}</span></td>
           {{ spark_cell(m) }}
         </tr>
         {% endfor %}

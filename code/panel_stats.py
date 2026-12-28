@@ -11,7 +11,7 @@ import seasons
 import storage
 from panel_charts import (MIN_COMBO_GAMES, MIN_CURVE_GAMES, MIN_MATE_GAMES, combat_summary, combo_table, curve_chart,
                           damage_per_knockdown, group_numbers, latest_rank, legend_table, personal_records, play_calendar,
-                          teammate_highlights, teammate_shares, teammate_table, time_of_day_stats, weapon_table)
+                          teammate_highlights, teammate_table, time_of_day_stats, weapon_table)
 from panel_common import LEGEND_ICONS, Routes, account_view, db
 from panel_ranges import (MODES, MODE_TITLES, UNKNOWN_MAP_FILTER, choose_mode, choose_range, mode_scope, picked_dates_redirect,
                           range_label, range_pick, range_scope, range_season, range_titles, ranges_shown)
@@ -115,8 +115,7 @@ def stats(part=None):
     calendar = play_calendar(in_range, range_key) if personal_main else None
     records = personal_records(in_range) if personal_main else []
     time_rows = time_of_day_stats(in_range) if personal_main else []
-    shares = teammate_shares(in_range, all_mates) if team_view and part == "mates" else None
-    mate_picks = teammate_highlights(mates) if team_view and part in (None, "mates") else None
+    mate_picks = teammate_highlights(mates) if team_view and part is None else None
     view_arg = "team" if team_view else None
     mode_arg = mode_key if team_view else (None if mode_key == modes.RANKED else mode_key)
     card_range = f" · {range_label(range_key)}"
@@ -143,7 +142,6 @@ def stats(part=None):
         calendar=calendar,
         records=records,
         time_rows=time_rows,
-        shares=shares,
         mates=mates,
         mate_picks=mate_picks,
         min_mate_games=MIN_MATE_GAMES,

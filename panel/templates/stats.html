@@ -64,8 +64,8 @@
 <div class="card empty-card range-empty">{{ range_empty_text('stats', part=part, view=view_arg, mode=mode_arg) }}</div>
 {% elif not part and team_view %}
 {{ mate_picks_card(mate_picks, range_label) }}
-{# 第二张整宽卡片：常一起玩的队友（一起打几局、场均名次、RP 走势小曲线；"所有对局"参照缩成表下一行） #}
-{{ mates_card(mates, peek, everyone, min_mate_games, min_curve_games, range_label, range_arg, mode_arg) }}
+{# 第二张整宽卡片：常一起玩的队友（默认 4 人；完整列直接展示，右下角「查看更多」进全部好友页） #}
+{{ mates_card(mates, 4, everyone, min_mate_games, min_curve_games, range_label, range_arg, mode_arg) }}
 {# 第三张整宽卡片：传奇组合（只放三个头像，名字在悬停和读屏里） #}
 {{ combos_card(combos, peek, combo_all, min_combo_games, range_label, range_arg, mode_arg) }}
 {% elif not part %}
@@ -86,10 +86,9 @@
 {{ weapons_table(weapons, weapon_all, range_label) }}
 
 {% elif part == 'mates' %}
-{% if mates %}{{ mate_picks_card(mate_picks, range_label) }}{% endif %}
-{# 上面是和队友一起的 RP 走势（大图）；每张表第一行是"所有对局"（参照）：和某个队友、某个传奇的数字对着看，才知道是好是坏 #}
+{# 查看更多进入的全部好友页：RP 走势大图 + 全部队友统计（不再重复队友摘要卡片） #}
 {% if mates %}{{ curve_card(curves, range_label, min_curve_games) }}{% endif %}
-{{ mates_table(mates, everyone, shares, min_mate_games, min_curve_games, curves, range_label) }}
+{{ mates_table(mates, min_mate_games, min_curve_games, curves, range_label) }}
 
 {% elif part == 'legends' %}
 {{ legends_table(legends, range_label) }}

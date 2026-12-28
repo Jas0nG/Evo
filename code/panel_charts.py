@@ -371,6 +371,14 @@ def _merge_mate_row(old, new):
     return out
 
 
+def _kd_ratio(kills, games, wins):
+    """和总览页同一个 KD 口径：阵亡 = 局数 − 冠军局数；全是冠军时按击杀数算，封顶 99，两位小数。"""
+    if not games:
+        return "—"
+    deaths = games - wins
+    return f"{min(99.0, kills / deaths if deaths else float(kills)):.2f}"
+
+
 def _share_text(you, other, games):
     total = you + other
     return {
@@ -426,6 +434,8 @@ def teammate_table(rows, mates):
         damage_games = 0
         own_kills = mate_kills = 0
         kill_games = 0
+        own_kd_kills = mate_kd_kills = 0
+        kd_games = kd_wins = 0
         for r in together:
             m = person["mate_rows"].get(r["match_id"], {})
             if r["damage"] is not None and m.get("damage") is not None:
@@ -437,6 +447,12 @@ def teammate_table(rows, mates):
                 own_kills += r["kills"]
                 mate_kills += m["kills"]
                 kill_games += 1
+                if r["placement"] is not None:
+                    own_kd_kills += r["kills"]
+                    mate_kd_kills += m["kills"]
+                    kd_games += 1
+                    if r["placement"] == 1:
+                        kd_wins += 1
         listed.append({
             "key": key,
             "name": max(names, key=names.get) if names else "（没读到名字）",
@@ -447,6 +463,10 @@ def teammate_table(rows, mates):
             "rp_sum": total if steps else None,
             "rp_total": signed(total) if steps else "—",
             "rp_total_class": "none" if not steps else ("good" if total >= 0 else "bad"),
+            "avg_damage_you": f"{own_damage / damage_games:,.0f}" if damage_games else "—",
+            "avg_damage_mate": f"{mate_damage / damage_games:,.0f}" if damage_games else "—",
+            "kd_you": _kd_ratio(own_kd_kills, kd_games, kd_wins),
+            "kd_mate": _kd_ratio(mate_kd_kills, kd_games, kd_wins),
             "you_damage_share": _share_text(own_damage, mate_damage, damage_games),
             "you_kill_share": _share_text(own_kills, mate_kills, kill_games),
             **group_numbers(together),

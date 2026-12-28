@@ -3,8 +3,7 @@
    表格比战绩页的松一些；第一行"所有对局"是参照，字色淡一级 */
 .stats-card { padding: 24px; }
 table.stats-table { width: 100%; border-collapse: collapse; }
-.mates-table { min-width: 560px; }
-.mates-table thead th + th { width: 130px; }  /* 只有 5 列：数字列定宽靠在一起，名字那列占剩下的 */
+.mates-table, .mates-card-table { min-width: 0; }
 .combos-table { min-width: 560px; }
 .combos-table thead th + th { width: 130px; }
 .combo { display: inline-flex; flex-wrap: wrap; gap: 4px 18px; }  /* 一个组合的三个传奇排成一行，窄了就换行 */
@@ -17,6 +16,8 @@ table.stats-table { width: 100%; border-collapse: collapse; }
 .share-fill { height: 100%; border-radius: 999px; background: var(--accent); }
 .legend-data-table { min-width: 0; }
 .stats-table th, .stats-table td { padding: 11px 12px; text-align: left; white-space: nowrap; }
+.stats-table .pair-hint { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.stats-table .pair-sep { color: var(--muted); font-weight: 400; }
 .stats-table th:first-child, .stats-table td:first-child { padding-left: 0; }
 .stats-table th:last-child, .stats-table td:last-child { padding-right: 0; }
 .stats-table thead th { padding-top: 0; font-weight: 500; font-size: 12px; color: var(--muted); }
@@ -274,17 +275,29 @@ table.stats-table { width: 100%; border-collapse: collapse; }
   .record-grid, .mate-pick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container page (max-width: 720px) {
-  /* 窄窗口下地图、传奇表收紧列距、允许表头换成两行，让八列在内容区约 650 时也能完整看见 */
-  .stats-table.maps-table, .stats-table.legend-data-table { min-width: 0; font-size: 12px; }
-  .stats-table.maps-table :is(th, td), .stats-table.legend-data-table :is(th, td) { padding: 8px 6px; }
-  .stats-table.maps-table thead th, .stats-table.legend-data-table thead th { white-space: normal; line-height: 1.35; vertical-align: bottom; }
-  .stats-table.maps-table :is(th, td):first-child, .stats-table.legend-data-table :is(th, td):first-child { padding-left: 6px; }
-  .stats-table.maps-table :is(th, td):last-child, .stats-table.legend-data-table :is(th, td):last-child { padding-right: 0; }
+  /* 窄窗口下地图、传奇、队友表收紧列距、允许表头换成两行，让多列在内容区约 650 时也能完整看见 */
+  .stats-table.maps-table, .stats-table.legend-data-table, .stats-table.mates-table, .stats-table.mates-card-table { min-width: 0; font-size: 12px; }
+  .stats-table.maps-table :is(th, td), .stats-table.legend-data-table :is(th, td),
+  .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding: 8px 6px; }
+  .stats-table.maps-table thead th, .stats-table.legend-data-table thead th,
+  .stats-table.mates-table thead th, .stats-table.mates-card-table thead th { white-space: normal; line-height: 1.35; vertical-align: bottom; }
+  .stats-table.maps-table :is(th, td):first-child, .stats-table.legend-data-table :is(th, td):first-child,
+  .stats-table.mates-table :is(th, td):first-child, .stats-table.mates-card-table :is(th, td):first-child { padding-left: 6px; }
+  .stats-table.maps-table :is(th, td):last-child, .stats-table.legend-data-table :is(th, td):last-child,
+  .stats-table.mates-table :is(th, td):last-child, .stats-table.mates-card-table :is(th, td):last-child { padding-right: 0; }
 }
 @container page (max-width: 600px) {
   .stats-card { padding: 16px; }
-  .stats-table.maps-table :is(th, td), .stats-table.legend-data-table :is(th, td) { padding: 6px 4px; }
-  .stats-table.maps-table :is(th, td):first-child, .stats-table.legend-data-table :is(th, td):first-child { padding-left: 4px; }
+  .stats-table.maps-table :is(th, td), .stats-table.legend-data-table :is(th, td),
+  .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding: 6px 4px; }
+  .stats-table.maps-table :is(th, td):first-child, .stats-table.legend-data-table :is(th, td):first-child,
+  .stats-table.mates-table :is(th, td):first-child, .stats-table.mates-card-table :is(th, td):first-child { padding-left: 4px; }
+  /* 队友表的“你的 / 他的”两列在最窄时上下排，避免把一长串数字挤成横向滚动 */
+  .stats-table.mates-table .pair-you, .stats-table.mates-table .pair-him,
+  .stats-table.mates-card-table .pair-you, .stats-table.mates-card-table .pair-him { display: block; }
+  .stats-table.mates-table .pair-sep, .stats-table.mates-card-table .pair-sep { display: none; }
+  .stats-table.mates-table .pair-him, .stats-table.mates-card-table .pair-him { color: var(--muted); }
+  .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding-left: 3px; padding-right: 3px; }
   /* 日历按内容区缩放，不再强制 620 像素横向滚动；格子缩小后把间距一起收掉 */
   .cal { --cal-day-col: 24px; --cal-gap: 1px; --cal-week-gap: 1px; padding-right: 0; }
   .cal-weekdays, .cal-months { font-size: 9px; }

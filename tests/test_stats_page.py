@@ -6,9 +6,9 @@
   "← 个人统计 / ← 组队统计"回来）；下面这些表格上的检查都在完整的表格里
 - 队友按 ID 认人：改了名也算同一个人，显示用得最多的名字；没有 ID 的行（没有总结页的局）按名字对上 ID；
   同一局读出两次只算一次；只一起打过 1 局的不列；表下只有一句"*将鼠标停在队友名字上可以看到ID"（2026-10-22 用户定的）
-- 队友的名次、冠军、场均 RP 是自己这几局的；RP 只算排位局，读不到的写"—"不写 0
+- 队友的名次、捍卫者、场均伤害、场均K/D、RP 走势按共同读到的局算；RP 只算排位局，读不到的写"—"不写 0
 - 传奇统计列出每个传奇（不是前 3 个 + 其他），按局数从多到少；不显示副文本和表下说明
-- 第一行"所有对局"（参照）和总览页的统计数字一样
+- 卡片下方"所有对局"参照和总览页的统计数字一样
 - 范围（近 30 局 / 全部）、多账号都和总览页一样筛选
 - 地图统计和战绩地图筛选对账（panel/templates/_stats_maps.html、panel/templates/matches.html）
 - 和队友一起的 RP 走势（2026-11-01）：每行最后是小曲线 + 累计 RP（只算读到了 RP 的排位局，读不到的跳过不当 0；
@@ -675,7 +675,8 @@ def detail_checks():
         {"match_id": 6, "name": "丙", "player_id": "c", "damage": 200, "kills": 1},
         {"match_id": 7, "name": "丙", "player_id": "c", "damage": 900, "kills": 6},
     ]
-    picks = panel_charts.teammate_highlights(panel_charts.teammate_table(picks_rows, picks_mates))
+    picks_table = panel_charts.teammate_table(picks_rows, picks_mates)
+    picks = panel_charts.teammate_highlights(picks_table)
     return {
         "总览五项数字和三条曲线按当前模式汇总":
             (combat["games"], combat["kd"]["kd"], combat["numbers"]["avg_damage"],
@@ -741,9 +742,15 @@ def detail_checks():
             shares["damage"]["games"] == 3 and shares["damage"]["you"] == 350 and shares["damage"]["mates"] == 700
             and shares["damage"]["text"] == "33%" and shares["damage"]["mate_text"] == "67%"
             and shares["kills"]["text"] == "40%" and shares["kills"]["mate_text"] == "60%",
-        "队友完整表里也算出每个队友对应你的伤害/击杀占比":
-            next(m for m in mates_table if m["name"] == "甲")["you_damage_share"]["text"] == "37%"
-            and next(m for m in mates_table if m["name"] == "甲")["you_kill_share"]["text"] == "40%",
+        "常一起玩的队友算出成对样本的场均伤害和 KD（你的 / 他的），原有占比计算仍保留":
+            (next(m for m in mates_table if m["name"] == "甲")["avg_damage_you"],
+             next(m for m in mates_table if m["name"] == "甲")["avg_damage_mate"]) == ("117", "200")
+            and next(m for m in mates_table if m["name"] == "甲")["you_damage_share"]["text"] == "37%"
+            and next(m for m in mates_table if m["name"] == "甲")["you_kill_share"]["text"] == "40%"
+            and next(m for m in picks_table if m["name"] == "丙")["avg_damage_you"] == "675"
+            and next(m for m in picks_table if m["name"] == "丙")["avg_damage_mate"] == "850"
+            and next(m for m in picks_table if m["name"] == "丙")["kd_you"] == "3.33"
+            and next(m for m in picks_table if m["name"] == "丙")["kd_mate"] == "6.67",
         "五项队友摘要：最常一起打（丙）、上分最多（乙 +25）、掉分最多（丙 −25）、最 Carry（丙）、躺赢（乙）":
             picks["most"]["name"] == "丙" and picks["gain"]["name"] == "乙"
             and picks["gain"]["rp_total"] == "+25" and picks["loss"]["name"] == "丙"
@@ -842,6 +849,24 @@ def main():
     detail = detail_checks()
     panel_app.app.config["DB"] = path
 
+    # 六个一起打过 2 局的队友：组队页卡片默认只列 4 个，查看更多页列全部
+    team_many_path = FOLDER / "team_many.db"
+    team_many_path.unlink(missing_ok=True)
+    conn = storage.connect(team_many_path)
+    for j in range(6):
+        for k in range(2):
+            mid = storage.insert_match(conn, {
+                "player_name": "ManyMates", "mode": "ranked", "placement": 3, "kills": 1, "damage": 400,
+                "ended_at": f"2026-10-01 {10 + j:02d}:0{k}:00"})
+            storage.save_teammates(conn, mid, [{"slot": "left", "name": f"好友{j + 1}", "player_id": f"90{j}"}])
+    storage.answer_name(conn, "ManyMates")
+    conn.close()
+    panel_app.app.config["DB"] = team_many_path
+    team_many_client = panel_app.app.test_client()
+    team_many_card = team_many_client.get("/stats?view=team&range=all").get_data(as_text=True)
+    team_many_detail = team_many_client.get("/stats/mates?range=all").get_data(as_text=True)
+    panel_app.app.config["DB"] = path
+
     def ov_stat_values(html):
         return dict(re.findall(
             r'<div class="card stat">\s*<div class="label">([^<]+)</div>\s*<div class="stat-value num"[^>]*>([^<]+)</div>',
@@ -921,8 +946,12 @@ def main():
                 "最常一起打的队友", "上分最多的队友", "掉分最多的队友", "最 Carry 的队友", "躺赢队友"))
             and all(f'data-mate-pick="{key}"' in team_cards for key in ("most", "gain", "loss", "carry", "carried"))
             and team_cards.count('class="mate-pick"') == 5,
-        "队友完整表新增你的伤害占比和击杀占比两列":
-            "你的伤害占比" in everything and "你的击杀占比" in everything,
+        "完整好友统计表列：队友 / 局数 / 捍卫者 / 场均名次 / 场均伤害（你的、他的）/ 场均K/D（你的、他的）/ RP 走势":
+            all(header in everything for header in (
+                '<th scope="col">队友</th>', '>局数</th>', '>捍卫者</th>', '>场均名次</th>',
+                '>场均伤害<span class="pair-hint">你的 / 他的</span></th>',
+                '>场均K/D<span class="pair-hint">你的 / 他的</span></th>', '>RP 走势</th>'))
+            and "你的伤害占比" not in everything and "你的击杀占比" not in everything,
         "没有对局：显示\"还没有任何对局记录\"": "还没有任何对局记录" in empty,
         "我的数据：空页、卡片和完整表格都能手动刷新；正常页面刷新按钮与 filters 共用一行":
             all('aria-label="刷新我的数据"' in page for page in (empty, cards, team_cards, recent_mates))
@@ -941,18 +970,27 @@ def main():
             team_cards.find('id="h-mate-picks"') < team_cards.find('id="h-mates"') < team_cards.find('id="h-combos"')
             and 'class="stats-grid"' not in team_cards
             and 'id="h-weapons"' not in team_cards and 'id="h-legends"' not in team_cards,
-        "卡片上的队友：一起打几局、场均名次、RP 走势（累计）；下面一行是所有对局的场均名次": peek_rows(team_cards, "h-mates") == [
-            ["阿亮亮", "12 局", liang[3] if liang else None, "+89"], ["小白", "4 局", "4.0", "−20"]]
-            and f'所有对局：场均名次 <span class="num">{ref["avg_place"]}</span>' in team_cards,
+        "常一起玩的队友卡片默认 4 人，直接显示局数、捍卫者、场均名次、场均伤害、场均K/D、RP 走势":
+            peek_rows(team_cards, "h-mates") == [
+                ["阿亮亮", "12", "1 次 8%", liang[3] if liang else None, "— / —", "— / —", "+89"],
+                ["小白", "4", "1 次 33%", "4.0", "— / —", "— / —", "−20"]]
+            and f'所有对局：场均名次 <span class="num">{ref["avg_place"]}</span>' in team_cards
+            and 'class="peek-more" href="/stats/mates?range=all"' in team_cards
+            and "查看更多" in team_cards,
         "传奇数据只列当前模式的传奇，不再混入其他模式":
             [r[0] for r in table_rows(stats_pubs, "legend-data-table")] == ["恶灵"]
             and [r[0] for r in table_rows(stats_wild, "legend-data-table")] == ["寻血猎犬", "罗芭"]
             and [r[0] for r in table_rows(stats_other, "legend-data-table")] == ["命脉"]
             and [r[0] for r in table_rows(stats_ranked, "legend-data-table")] == ["罗芭"],
-        "组队卡片仍保留“查看完整表格”链接；传奇已经整表列出，不再有详情跳转": (
+        "常一起玩的队友右下的查看更多指向全部好友统计；传奇已经整表列出，不再有详情跳转": (
             '<a class="peek-more" href="/stats/mates?range=all">' in team_cards
             and "/stats/legends?range=all" not in cards
-            and "查看完整表格" in team_cards),
+            and "查看更多" in team_cards),
+        "默认显示 4 个队友，查看更多页列出全部 6 个且不再重复队友摘要":
+            len(peek_rows(team_many_card, "h-mates")) == 4
+            and len(table_rows(team_many_detail, "mates-table")) == 6
+            and "查看更多" in team_many_card
+            and 'id="h-mate-picks"' not in team_many_detail,
         "没有武器的范围：卡片上写明，没有链接": "这个范围里还没有记下武器" in cards and "/stats/weapons" not in cards,
         "传奇数据直接列出当前模式全部 7 个传奇（不再只列 5 行）": (
             [r[0] for r in table_rows(many, "legend-data-table")] == sorted(seven)
@@ -972,24 +1010,25 @@ def main():
         "没有一起打过 2 局的队友：写明，不出空表（卡片和完整的表格都是）": all(
             "还没有一起打过 2 局以上的队友" in p and "mates-table" not in p and "<table" not in p.split('id="h-mates"')[1].split("</section>")[0]
             for p in (lonely_team, lonely_mates)),
-        "改了名按 ID 算同一个人（12 局），显示最近用的名字": liang is not None and liang[1] == "12 局"
+        "改了名按 ID 算同一个人（12 局），显示最近用的名字": liang is not None and liang[1] == "12"
                                                   and cells(everything, "阿亮") is None and cells(everything, "阿 亮") is None,
         "鼠标停在名字上能看到 ID": 'title="ID 111"' in everything,
-        "没有 ID 的行按名字对上 ID；同一局读出两次只算一次（小白 4 局）": bai is not None and bai[1] == "4 局",
+        "没有 ID 的行按名字对上 ID；同一局读出两次只算一次（小白 4 局）": bai is not None and bai[1] == "4",
         "只一起打过 1 局的不列": cells(everything, "路人") is None,
         "队友表下只有一句提示（悬停看 ID），没有别的说明": re.findall(r'<p class="stats-note">(.*?)</p>', mates_detail, re.S)
                                                  == ["*将鼠标停在队友名字上可以看到ID"],
         "没有可列的队友时不显示这句提示": "将鼠标停在队友名字上可以看到ID" not in lonely_team
                                   and "将鼠标停在队友名字上可以看到ID" not in lonely_mates,
         "队友的冠军是自己的名次（阿亮那 12 局有 1 次冠军）": liang is not None and liang[2] == "1 次 8%",
-        "队友的场均 RP 只算排位局（小白 4 局里只有 1 局排位 −20）": bai is not None and bai[4] == "−20",
+        "队友的 RP 走势累计只算排位局（小白 4 局里只有 1 局排位 −20）": bai is not None and bai[-1] == "−20",
         "队友的场均名次不算没读到名次的局（小白：1、3、8 → 4.0）": bai is not None and bai[3] == "4.0",
         "近 30 局：前 12 局的队友不在里面": cells(recent_mates, "阿亮亮") is None and cells(recent_mates, "小白") is not None
                                          and [r[0] for r in peek_rows(recent, "h-mates")] == ["小白"],
-        "参照行（全部）和总览页的统计数字一样（没有伤害/击杀占比和走势时写 —）": cells(everything, "所有对局") == [
-            "所有对局 参照", f"{ref['games']} 局", f"{ref['wins']} 次 {ref['win_rate']}", ref["avg_place"], ref["avg_rp"], "—", "—", ""]
-                                         and stat_values["场均名次"] == ref["avg_place"]
-                                         and f">{stat_values['场均伤害']}<" in overview_all,
+        "完整好友统计表不再放所有对局参照行，卡片下方仍写所有对局的场均名次；总览统计不变":
+            cells(everything, "所有对局") is None
+            and f'所有对局：场均名次 <span class="num">{ref["avg_place"]}</span>' in team_cards
+            and stat_values["场均名次"] == ref["avg_place"]
+            and f">{stat_values['场均伤害']}<" in overview_all,
         "传奇统计标题不带副文本，不显示没认出传奇的局数、每项样本局数和表下说明":
             '<h2 id="h-legends">传奇统计' in legends_detail
             and "另有 1 局没认出传奇" not in legends_detail
@@ -999,7 +1038,7 @@ def main():
         "读不到写\"—\"不写 0：恶灵都是匹配，没有 RP": table_rows(stats_pubs, "legend-data-table")[0][7].startswith("—"),
         "恶灵的场均击杀不算没读到的局（5、2 → 3.5）": table_rows(stats_pubs, "legend-data-table")[0][5].startswith("3.5"),
         "只看大号时没有小号的队友": "小黑" not in everything,
-        "\"全部账号\"时算上小号的局（小白 5 局）": (cells(all_accounts, "小白") or [None, None])[1] == "5 局",
+        "\"全部账号\"时算上小号的局（小白 5 局）": (cells(all_accounts, "小白") or [None, None])[1] == "5",
         "传奇组合：没有认出全队传奇的局时写明": "还没有认出全队传奇的对局" in lonely_team,
         "没有可列的队友时也没有 RP 走势的大图": "h-curves" not in lonely_mates,
         "个人统计的模式筛选只留排位、匹配、外卡、其他，没有全部":
