@@ -541,6 +541,9 @@ def kd_checks():
         and 'class="cal-weekdays"' in card and 'class="cal-months"' in card
         and " ".join(re.sub(r"<[^>]+>", " ", re.search(
             r'<div class="cal-weekdays"[^>]*>(.*?)</div>', card, re.S).group(1)).split()) == "Mon Wed Fri"
+        and "不在筛选范围" not in re.search(r'<div class="cal-legend"[^>]*>(.*?)</div>', card, re.S).group(1)
+        and "0 局" not in re.search(r'<div class="cal-legend"[^>]*>(.*?)</div>', card, re.S).group(1)
+        and re.search(r'<div class="cal-legend"[^>]*>(.*?)</div>', card, re.S).group(1).count('cal-swatch') == 4
         and 'class="cal-cell' in card and 'combat-dot-active' in card
         and 'class="combat-points"' in card and "combat-histogram" not in card
         and card.find('class="combat-stat-grid"') < card.find('class="play-calendar"')

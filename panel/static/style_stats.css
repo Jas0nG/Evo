@@ -216,14 +216,12 @@ table.stats-table { width: 100%; border-collapse: collapse; }
 .cal-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: 11px; }
 .cal-key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .cal-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
-.cal-swatch.is-out, .cal-cell.is-out {
+.cal-cell.is-out {
   background:
     linear-gradient(-45deg, transparent 46%, color-mix(in srgb, var(--muted) 30%, transparent) 46% 54%, transparent 54%),
     color-mix(in srgb, var(--muted) 8%, var(--card));
 }
-.cal-swatch.is-empty, .cal-cell.is-empty { background: var(--inset); }
-.cal-cell.is-empty { box-shadow: inset 0 0 0 1px var(--row-border); }
-.cal-swatch.is-empty { box-shadow: inset 0 0 0 1px var(--dashed); }
+.cal-cell.is-empty { background: var(--inset); box-shadow: inset 0 0 0 1px var(--row-border); }
 .cal-swatch.lv1, .cal-cell.lv1 { background: color-mix(in srgb, var(--p3-bg) 24%, var(--card)); }
 .cal-swatch.lv2, .cal-cell.lv2 { background: color-mix(in srgb, var(--p3-bg) 46%, var(--card)); }
 .cal-swatch.lv3, .cal-cell.lv3 { background: color-mix(in srgb, var(--p3-bg) 70%, var(--card)); }
