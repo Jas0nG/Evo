@@ -35,7 +35,7 @@
        aria-label="段位分数：{% for s in chart.series %}{{ s.name }} {{ s.games }} 局，累计 {{ s.total }}；{% endfor %}用左右方向键逐局查看">
     <svg viewBox="0 0 {{ chart.w }} {{ chart.h }}" preserveAspectRatio="none" aria-hidden="true">
       {% for l in chart.rank_lines %}<line class="curve-rank-line" x1="0" x2="{{ chart.w }}" y1="{{ l.y }}" y2="{{ l.y }}"></line>{% endfor %}
-      {% for s in chart.series|reverse %}{% for seg in s.segments %}<polyline class="curve-line series-{{ s.slot }}" data-line="{{ s.slot }}" points="{{ seg }}"></polyline>{% endfor %}{% endfor %}
+      {% for s in chart.series|reverse %}{% set segments = s.draw_segments if s.draw_segments is defined and s.draw_segments else s.segments %}{% for seg in segments %}<polyline class="curve-line series-{{ s.slot }}" data-line="{{ s.slot }}" points="{{ seg }}"></polyline>{% endfor %}{% endfor %}
     </svg>
     {% for t in chart.y_ticks %}<span class="curve-ytick num" style="top: {{ t.top }}%" aria-hidden="true">{{ t.label }}</span>{% endfor %}
     {% for l in chart.rank_lines %}<span class="curve-rank-label" style="top: {{ l.top }}%">{{ l.name }}</span>{% endfor %}

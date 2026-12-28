@@ -371,12 +371,54 @@ def _merge_mate_row(old, new):
     return out
 
 
+def _kd_value(kills, games, wins):
+    """和总览页同一个 KD 口径，返回数值；没有样本返回 None。"""
+    if not games:
+        return None
+    deaths = games - wins
+    return min(99.0, kills / deaths if deaths else float(kills))
+
+
 def _kd_ratio(kills, games, wins):
     """和总览页同一个 KD 口径：阵亡 = 局数 − 冠军局数；全是冠军时按击杀数算，封顶 99，两位小数。"""
-    if not games:
-        return "—"
-    deaths = games - wins
-    return f"{min(99.0, kills / deaths if deaths else float(kills)):.2f}"
+    value = _kd_value(kills, games, wins)
+    return "—" if value is None else f"{value:.2f}"
+
+
+def _higher_side(you, mate, digits):
+    """比较同一行里你和队友的数值：返回 you / mate，显示精度下打平返回 None。"""
+    if you is None or mate is None:
+        return None
+    you, mate = round(you, digits), round(mate, digits)
+    if you == mate:
+        return None
+    return "you" if you > mate else "mate"
+
+
+def teammate_id_distance(a, b):
+    """两个玩家 ID 的差异位数：同长度按每一位是否不同，长度不同按编辑距离（插入、删除、替换都算一位）。"""
+    a, b = str(a or ""), str(b or "")
+    if a == b:
+        return 0
+    if len(a) == len(b):
+        return sum(ca != cb for ca, cb in zip(a, b))
+    if len(a) < len(b):
+        a, b = b, a
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i]
+        for j, cb in enumerate(b, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
+        previous = current
+    return previous[-1]
+
+
+def _id_contains(a, b):
+    """一个 ID 是否是另一个的子串；一样的 ID 不算（同一 ID 本来就该合并）。"""
+    if not a or not b or a == b:
+        return False
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    return short in long
 
 
 def _share_text(you, other, games):
@@ -392,30 +434,170 @@ def _share_text(you, other, games):
     }
 
 
-def teammate_table(rows, mates):
+def _teammate_id_plan(mates, decisions):
+    """算出队友 ID 的分组、最终 ID 和同名近似候选。
+
+    规则：同一个昵称下，ID 有包含关系或差异位数 ≤3 自动合并；用户点过“不是同一人”的不再合并；
+    最终 ID 取历史游玩局数（不同 match_id）最多的那个。返回：
+    canonical_of：旧 ID → 最终 ID；records：最终 ID → 概况；name_choice：昵称 → 无 ID 行归属的最终 ID。
+    """
+    rows = [dict(m) for m in mates]
+    for row in rows:
+        row["_pid"] = str(row.get("player_id") or "").strip()
+        row["_name_key"] = storage.name_key(row.get("name") or "")
+    ids = sorted({row["_pid"] for row in rows if row["_pid"]})
+    parent = {pid: pid for pid in ids}
+    group_members = {pid: {pid} for pid in ids}
+
+    def find(pid):
+        while parent[pid] != pid:
+            parent[pid] = parent[parent[pid]]
+            pid = parent[pid]
+        return pid
+
+    def union(a, b, respect_separate=True):
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            return
+        if respect_separate and any(
+            ((x, y) if x <= y else (y, x)) in separate
+            for x in group_members[ra] for y in group_members[rb]
+        ):
+            return
+        if len(group_members[ra]) < len(group_members[rb]):
+            ra, rb = rb, ra
+        parent[rb] = ra
+        group_members[ra] |= group_members[rb]
+        group_members.pop(rb, None)
+
+    decisions = decisions or {}
+    separate = set()
+    merged_pairs = []
+    for (a, b), same in decisions.items():
+        a, b = str(a), str(b)
+        if not a or not b or a == b:
+            continue
+        pair = (a, b) if a <= b else (b, a)
+        if same:
+            merged_pairs.append(pair)
+        else:
+            separate.add(pair)
+    for a, b in merged_pairs:
+        if a in parent and b in parent:
+            union(a, b, respect_separate=False)
+
+    id_games = {pid: set() for pid in ids}
+    id_damage = {pid: [] for pid in ids}
+    names_by_id = {pid: set() for pid in ids}
+    for row in rows:
+        pid = row["_pid"]
+        if not pid:
+            continue
+        if row.get("match_id") is not None:
+            id_games[pid].add(row["match_id"])
+        if row.get("damage") is not None:
+            id_damage[pid].append(row["damage"])
+        if row["_name_key"]:
+            names_by_id[pid].add(row["_name_key"])
+
+    ids_by_name = {}
+    for pid, names in names_by_id.items():
+        for name in names:
+            ids_by_name.setdefault(name, set()).add(pid)
+
+    for name in sorted(ids_by_name):
+        ordered = sorted(ids_by_name[name])
+        for i, a in enumerate(ordered):
+            for b in ordered[i + 1:]:
+                pair = (a, b) if a <= b else (b, a)
+                if pair in separate:
+                    continue
+                if _id_contains(a, b) or teammate_id_distance(a, b) <= 3:
+                    union(a, b)
+
+    canonical_of = {}
+    records = {}
+    for members in group_members.values():
+        canonical = max(members, key=lambda pid: (len(id_games[pid]), len(pid), pid))
+        for pid in members:
+            canonical_of[pid] = canonical
+        all_games = set()
+        for pid in members:
+            all_games |= id_games[pid]
+        damages = [value for pid in members for value in id_damage[pid]]
+        records[canonical] = {
+            "player_id": canonical,
+            "ids": sorted(members, key=lambda pid: (-len(id_games[pid]), -len(pid), pid)),
+            "games": len(all_games),
+            "avg_damage": f"{sum(damages) / len(damages):,.0f}" if damages else "—",
+        }
+
+    name_choice = {}
+    for name, group_ids in ids_by_name.items():
+        candidates = {canonical_of[pid] for pid in group_ids}
+        name_choice[name] = max(candidates, key=lambda pid: (records[pid]["games"], len(pid), pid))
+
+    seen_pairs = set()
+    for name in sorted(ids_by_name):
+        group_ids = sorted({canonical_of[pid] for pid in ids_by_name[name]})
+        if len(group_ids) < 2:
+            continue
+        for i, a in enumerate(group_ids):
+            for b in group_ids[i + 1:]:
+                pair = (a, b) if a <= b else (b, a)
+                if pair in seen_pairs:
+                    continue
+                if any(((x, y) if x <= y else (y, x)) in separate
+                       for x in records[a]["ids"] for y in records[b]["ids"]):
+                    continue
+                seen_pairs.add(pair)
+                records[a].setdefault("similar", []).append({
+                    "player_id": b,
+                    "ids": list(records[b]["ids"]),
+                    "games": records[b]["games"],
+                    "avg_damage": records[b]["avg_damage"],
+                })
+                records[b].setdefault("similar", []).append({
+                    "player_id": a,
+                    "ids": list(records[a]["ids"]),
+                    "games": records[a]["games"],
+                    "avg_damage": records[a]["avg_damage"],
+                })
+    return canonical_of, records, name_choice
+
+
+def teammate_table(rows, mates, decisions=None):
     """常一起玩的队友：每人一行，按一起打的局数从多到少。名次、RP 是自己这几局的。
     rows：要统计的局；mates：队友表的行，按对局时间从早到晚（多了不要紧，不在 rows 里的局不算）。
-    认人：有 ID 按 ID（改了名也认得出）；没有 ID 的行（没有总结页的局）按名字找用过这个名字的 ID，找不到就按名字算一个人。
-    显示的名字：最近 MATE_NAME_GAMES 局里用得最多的（一样多时用最近的）——改名几局后就换成新名字，识别偶尔读错一个字也不影响。
+    认人：同昵称下 ID 有包含关系或差异位数 ≤3 自动合并；用户确认过的合并/拆开决定通过
+    decisions 传入；最终 ID 取历史游玩局数最多的那个。没有 ID 的行按名字找用过这个名字的 ID，
+    找不到就按名字算一个人。显示的名字：最近 MATE_NAME_GAMES 局里用得最多的。
 
-    还保留队友自己的伤害/击杀，算“和你一起时你的占比”。"""
+    还保留队友自己的伤害/击杀，算“和你一起时你的占比”；每行带 damage_best / kd_best 标记较高的一方。"""
+    all_mates = [dict(m) for m in mates]
+    canonical_of, id_records, name_choice = _teammate_id_plan(all_mates, decisions)
     games = {r["match_id"]: r for r in rows}
-    id_of_name = {storage.name_key(m["name"]): m["player_id"] for m in mates if m["player_id"] and m["name"]}
     people = {}
-    for m in mates:
+    for m in all_mates:
         if m["match_id"] not in games:
             continue
-        key = m["player_id"] or (m["name"] and (id_of_name.get(storage.name_key(m["name"])) or "名字 " + storage.name_key(m["name"])))
-        if not key:
+        pid = m["_pid"] if "_pid" in m else str(m.get("player_id") or "").strip()
+        name_key = m["_name_key"] if "_name_key" in m else storage.name_key(m.get("name") or "")
+        if pid:
+            key = canonical_of.get(pid, pid)
+        elif name_key:
+            key = name_choice.get(name_key) or "名字 " + name_key
+        else:
             continue
         person = people.setdefault(key, {"games": {}, "mate_rows": {}, "names": [], "player_id": None})
         mid = m["match_id"]
         person["games"][mid] = games[mid]  # 同一局读出两次（两张卡片读成同一个人）只算一次
         previous = person["mate_rows"].get(mid)
         person["mate_rows"][mid] = dict(m) if previous is None else _merge_mate_row(previous, dict(m))
-        if m["name"]:
+        if m.get("name"):
             person["names"].append(m["name"])
-        person["player_id"] = m["player_id"] or person["player_id"]
+        if pid:
+            person["player_id"] = key
 
     listed = []
     for key, person in people.items():
@@ -453,10 +635,18 @@ def teammate_table(rows, mates):
                     kd_games += 1
                     if r["placement"] == 1:
                         kd_wins += 1
+        you_damage_value = own_damage / damage_games if damage_games else None
+        mate_damage_value = mate_damage / damage_games if damage_games else None
+        you_kd_value = _kd_value(own_kd_kills, kd_games, kd_wins)
+        mate_kd_value = _kd_value(mate_kd_kills, kd_games, kd_wins)
+        info = id_records.get(key)
+        id_info = {field: info[field] for field in ("player_id", "ids", "games", "avg_damage")} if info else None
         listed.append({
             "key": key,
             "name": max(names, key=names.get) if names else "（没读到名字）",
             "player_id": person["player_id"],
+            "id_info": id_info,
+            "merge_candidates": list(info.get("similar", [])) if info and person["player_id"] else [],
             "last": time_text(together[-1]["ended_at"]),
             "order": together[-1]["ended_at"] or "",
             "match_ids": [r["match_id"] for r in together],
@@ -464,10 +654,12 @@ def teammate_table(rows, mates):
             "rp_sum": total if steps else None,
             "rp_total": signed(total) if steps else "—",
             "rp_total_class": "none" if not steps else ("good" if total >= 0 else "bad"),
-            "avg_damage_you": f"{own_damage / damage_games:,.0f}" if damage_games else "—",
-            "avg_damage_mate": f"{mate_damage / damage_games:,.0f}" if damage_games else "—",
+            "avg_damage_you": f"{you_damage_value:,.0f}" if you_damage_value is not None else "—",
+            "avg_damage_mate": f"{mate_damage_value:,.0f}" if mate_damage_value is not None else "—",
             "kd_you": _kd_ratio(own_kd_kills, kd_games, kd_wins),
             "kd_mate": _kd_ratio(mate_kd_kills, kd_games, kd_wins),
+            "damage_best": _higher_side(you_damage_value, mate_damage_value, 0),
+            "kd_best": _higher_side(you_kd_value, mate_kd_value, 2),
             "you_damage_share": _share_text(own_damage, mate_damage, damage_games),
             "you_kill_share": _share_text(own_kills, mate_kills, kill_games),
             **group_numbers(together),
@@ -475,6 +667,33 @@ def teammate_table(rows, mates):
     listed.sort(key=lambda p: (p["games"], p["order"]), reverse=True)
     add_sparks(listed)
     return listed
+
+
+def teammate_merge_questions(listed):
+    """把队友行上的同名近似候选整理成弹窗里的成对问题；同一对只出现一次。"""
+    by_id = {m["player_id"]: m for m in listed if m.get("player_id")}
+    out, seen = [], set()
+    for m in listed:
+        a = m.get("player_id")
+        info_a = m.get("id_info")
+        if not a or not info_a:
+            continue
+        for candidate in m.get("merge_candidates") or []:
+            b = candidate["player_id"]
+            pair = (a, b) if a <= b else (b, a)
+            if pair in seen:
+                continue
+            seen.add(pair)
+            other = by_id.get(b)
+            info_b = other.get("id_info") if other else None
+            if not info_b:
+                info_b = {"player_id": b, "ids": list(candidate.get("ids") or [b]),
+                          "games": candidate["games"], "avg_damage": candidate["avg_damage"]}
+            info1, info2 = (info_a, info_b) if a == pair[0] else (info_b, info_a)
+            out.append({"key": f"{pair[0]}|{pair[1]}", "id1": pair[0], "id2": pair[1],
+                        "info1": info1, "info2": info2})
+    out.sort(key=lambda q: (-max(q["info1"]["games"], q["info2"]["games"]), q["id1"], q["id2"]))
+    return out
 
 
 MIN_CURVE_GAMES = 5  # 和队友的 RP 走势：一起打满这么多局排位（读到了 RP 的）才画线（2026-11-01 用户定的）
@@ -522,12 +741,26 @@ def curve_slots(keys, stable):
 
 
 CURVE_MISSED_GAMES = 3  # 自己连续这么多局没和这个队友一起，折线断开
+CURVE_OVERLAP_GAP = 2.4  # 多条折线完全重合时，相邻两条线在 SVG 里错开的距离
+
+
+def _curve_score_at(run, pos):
+    """一条连续折线在横轴 pos 处的 RP 分数（点之间线性插值）。"""
+    for (i0, score0, _), (i1, score1, _) in zip(run, run[1:]):
+        if i0 <= pos <= i1:
+            if pos == i0:
+                return float(score0)
+            if pos == i1:
+                return float(score1)
+            return score0 + (score1 - score0) * (pos - i0) / (i1 - i0)
+    return None
 
 
 def curve_chart(listed, rows, stable):
     """全部好友页上面的大图：横轴是自己游玩的排位局（只算读到段位分数的局），纵轴是 RP 分数；
     每条彩色折线只在和他一起玩的那些局上有节点，中间隔了 CURVE_MISSED_GAMES 局没一起玩就断开。
     图中的横虚线是段位分界线；不再画「你的平均」，只显示每个人的累计 RP 图例。
+    多条线在相邻区间里完全重合时，自动向两侧错开成相邻的双线/多线，不改变点位和悬浮数据。
     rows：这个范围里的所有对局；stable：见 curve_slots。没有可画的队友返回 None。
     表里这几个人那一行的小曲线也换成同一种颜色（m["slot"]）。"""
     scored = sorted((r for r in rows if rank_score(r) is not None),
@@ -580,7 +813,7 @@ def curve_chart(listed, rows, stable):
     rank_lines = [{"y": round(y(b), 1), "top": top(b), "name": name}
                   for b, name in bounds if low <= b <= high]
 
-    series = []
+    raw = []
     for (m, points), slot in zip(shown, curve_slots([m["key"] for m, _ in shown], stable)):
         m["slot"] = slot
         points = sorted(points, key=lambda p: p[0])
@@ -592,6 +825,60 @@ def curve_chart(listed, rows, stable):
             run.append(point)
         if run:
             runs.append(run)
+        raw.append({"m": m, "points": points, "runs": runs, "slot": slot})
+
+    # 先按所有点把横轴切成最小线段；同一段里两条线的起终点分数都相同，就判定为完全重合。
+    breakpoints = sorted({point[0] for item in raw for point in item["points"]})
+    interval_offsets = [{} for _ in raw]
+    for x0, x1 in zip(breakpoints, breakpoints[1:]):
+        groups = {}
+        for series_index, item in enumerate(raw):
+            for run in item["runs"]:
+                if len(run) < 2 or run[0][0] > x0 or run[-1][0] < x1:
+                    continue
+                score0, score1 = _curve_score_at(run, x0), _curve_score_at(run, x1)
+                if score0 is None or score1 is None:
+                    continue
+                groups.setdefault((round(score0, 6), round(score1, 6)), []).append(series_index)
+        for members in groups.values():
+            if len(members) < 2:
+                continue
+            members.sort(key=lambda index: raw[index]["slot"])
+            spread = (len(members) - 1) / 2
+            for order, series_index in enumerate(members):
+                interval_offsets[series_index][(x0, x1)] = (order - spread) * CURVE_OVERLAP_GAP
+
+    def display_segments(item, series_index):
+        """把同一条线按重合区间切成若干段：重合部分上下错开，其他部分保持原坐标。"""
+        out = []
+        offsets = interval_offsets[series_index]
+        for run in item["runs"]:
+            if len(run) < 2:
+                continue
+            lo, hi = run[0][0], run[-1][0]
+            bps = [point for point in breakpoints if lo <= point <= hi]
+            pieces = []
+            for a, b in zip(bps, bps[1:]):
+                offset = offsets.get((a, b), 0.0)
+                if pieces and pieces[-1]["b"] == a and abs(pieces[-1]["offset"] - offset) < 1e-9:
+                    pieces[-1]["b"] = b
+                else:
+                    pieces.append({"a": a, "b": b, "offset": offset})
+            for piece in pieces:
+                # 保留这一段里原折线自己的拐点；不能只写两端，否则中间的起伏会被拉直。
+                positions = [piece["a"], *(i for i, _, _ in run if piece["a"] < i < piece["b"]), piece["b"]]
+                points = []
+                for pos in positions:
+                    score = _curve_score_at(run, pos)
+                    points.append(f"{x(pos):.1f},{y(score) + piece['offset']:.1f}")
+                out.append(" ".join(points))
+        return out
+
+    series = []
+    for series_index, item in enumerate(raw):
+        m = item["m"]
+        points = item["points"]
+        runs = item["runs"]
         lines, dots = [], []
         for run in runs:
             if len(run) >= 2:
@@ -604,9 +891,10 @@ def curve_chart(listed, rows, stable):
         if not dots or dots[-1] != last_dot:
             dots.append(last_dot)
         series.append({
-            "name": m["name"], "slot": slot, "games": len(points),
+            "name": m["name"], "slot": item["slot"], "games": len(points),
             "total": m["rp_total"], "total_class": m["rp_total_class"],
             "segments": lines,
+            "draw_segments": display_segments(item, series_index),
             "dots": dots,
             # 页面脚本用：自己第 i0 局（从 0 开始）、位置、RP 分数、时间
             "points": [[i, top(score), f"{score:,}", time_text(row["ended_at"])] for i, score, row in points],

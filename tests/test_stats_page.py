@@ -244,6 +244,19 @@ def curve_checks(everything, cards, recent_mates):
     curve = panel_charts.curve_chart(curve_table, curve_games, [m["key"] for m in curve_table if m["spark"]])
     curve_series = {s["name"]: s for s in curve["series"]} if curve else {}
 
+    # 两名队友在所有落点完全重合：原始线段相同，绘制时自动错成相邻的两条线
+    overlap_mates = [
+        *({"match_id": i, "name": "重合甲", "player_id": "91"} for i in range(8)),
+        *({"match_id": i, "name": "重合乙", "player_id": "92"} for i in range(8)),
+    ]
+    overlap_table = panel_charts.teammate_table(curve_games, overlap_mates)
+    overlap_chart = panel_charts.curve_chart(
+        overlap_table, curve_games, [m["key"] for m in overlap_table if m["spark"]])
+    overlap_series = {s["name"]: s for s in overlap_chart["series"]} if overlap_chart else {}
+
+    def first_y(series):
+        return float(series["draw_segments"][0].split()[0].split(",")[1])
+
     return {
         "RP 走势：表格小曲线按读到了 RP 的排位局一局局累计（阿亮亮 +89，小白只有 1 局排位 −20）": (
             (cells(everything, "阿亮亮") or [None])[-1] == "+89" and (cells(everything, "小白") or [None])[-1] == "−20"),
@@ -271,6 +284,13 @@ def curve_checks(everything, cards, recent_mates):
             and len(curve_series["甲"]["segments"]) == 2 and len(curve_series["甲"]["dots"]) == 1
             and [p[0] for p in curve_series["乙"]["points"]] == [0, 1, 2, 5, 6]
             and len(curve_series["乙"]["segments"]) == 1,
+        "RP 走势：完全重合的两名队友绘制成相邻的双线，原始线段和悬浮数据不变":
+            set(overlap_series) == {"重合甲", "重合乙"}
+            and overlap_series["重合甲"]["segments"] == overlap_series["重合乙"]["segments"]
+            and overlap_series["重合甲"]["draw_segments"] != overlap_series["重合乙"]["draw_segments"]
+            and len(overlap_series["重合甲"]["draw_segments"][0].split())
+            == len(overlap_series["重合甲"]["segments"][0].split())
+            and 1.5 <= abs(first_y(overlap_series["重合甲"]) - first_y(overlap_series["重合乙"])) <= 3.5,
         "大图图例只写名字和累计，不显示你的平均；读屏文字改成段位分数、键盘可逐局看":
             re.search(r'data-hl="0"><i aria-hidden="true"></i>阿亮亮<span class="num rp-good">\+89</span>', everything) is not None
             and 'aria-label="段位分数：阿亮亮 12 局，累计 +89；用左右方向键逐局查看' in everything
@@ -462,6 +482,128 @@ def duos_checks():
             "没有保存" not in saved and (kept["placement"], kept["kills"]) == (30, 3)
             and "名次应在 1 到 30 之间" in refused and after["placement"] == 30}
 
+
+def mate_merge_checks():
+    """常一起玩的队友：同昵称 ID 包含 / 差异位数 ≤3 自动合并，主 ID 取局数最多者；
+    差异 >3 显示问号并用弹窗确认，合并和拆开决定持久化；旧 v12 数据库自动补表。"""
+    path = FOLDER / "mate_merge.db"
+    path.unlink(missing_ok=True)
+    conn = storage.connect(path)
+    seq = 0
+
+    def add(names, player_id, damage, kills):
+        nonlocal seq
+        seq += 1
+        mid = storage.insert_match(conn, {
+            "player_name": "Merger", "ended_at": f"2026-10-01 {10 + seq % 10:02d}:{seq % 60:02d}:00",
+            "mode": "ranked", "placement": 5, "kills": 3, "damage": 1000, "rp_delta": 10,
+        })
+        storage.save_teammates(conn, mid, [{
+            "slot": "left", "name": names, "player_id": player_id, "damage": damage, "kills": kills,
+        }])
+
+    for i in range(4):
+        add("同名包含", "123456", 1200, 4)
+    for i in range(2):
+        add("同名包含", "9123456", 800, 2)
+    for i in range(3):
+        add("同名近似", "555555555", 500, 1)
+    for i in range(2):
+        add("同名近似", "555555577", 600, 2)
+    for i in range(3):
+        add("远队友甲", "111111111", 700, 2)
+    for i in range(2):
+        add("远队友甲", "999999999", 800, 3)
+    for i in range(3):
+        add("远队友乙", "222222222", 700, 2)
+    for i in range(2):
+        add("远队友乙", "888888888", 800, 3)
+    storage.answer_name(conn, "Merger")
+    conn.close()
+
+    old_path = FOLDER / "mate_merge_v12.db"
+    old_path.unlink(missing_ok=True)
+    raw = storage.connect(old_path)
+    raw.execute("DROP TABLE teammate_merges")
+    raw.execute("PRAGMA user_version = 12")
+    raw.commit()
+    raw.close()
+    upgraded = storage.connect(old_path)
+    upgrade_ok = (upgraded.execute("PRAGMA user_version").fetchone()[0] == storage.SCHEMA_VERSION
+                  and upgraded.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='teammate_merges'").fetchone())
+    upgraded.close()
+
+    before = panel_app.app.config["DB"]
+    panel_app.app.config.update(DB=path, TESTING=True)
+    try:
+        conn = storage.connect(path)
+        rows = storage.all_matches(conn)
+        all_mates = storage.all_teammates(conn)
+        conn.close()
+        table = {m["player_id"]: m for m in panel_charts.teammate_table(rows, all_mates)}
+        html = panel_app.app.test_client().get("/stats/mates?range=all").get_data(as_text=True)
+
+        token = panel_app.app.config["TOKEN"]
+        merged_page = panel_app.app.test_client().post(
+            "/stats/mates/merge",
+            data={"token": token, "ids1": "111111111", "ids2": "999999999", "decision": "merge",
+                  "next": "/stats/mates?range=all"},
+            follow_redirects=True,
+        )
+        merged_html = merged_page.get_data(as_text=True)
+        conn = storage.connect(path)
+        after_merge = storage.teammate_merge_decisions(conn)
+        conn.close()
+        merged_table = {m["player_id"]: m for m in panel_charts.teammate_table(rows, all_mates, after_merge)}
+        separate_page = panel_app.app.test_client().post(
+            "/stats/mates/merge",
+            data={"token": token, "ids1": "222222222", "ids2": "888888888", "decision": "separate",
+                  "next": "/stats/mates?range=all"},
+            follow_redirects=True,
+        )
+        separate_html = separate_page.get_data(as_text=True)
+        conn = storage.connect(path)
+        decisions = storage.teammate_merge_decisions(conn)
+        conn.close()
+        after_separate = {m["player_id"]: m for m in panel_charts.teammate_table(rows, all_mates, decisions)}
+        conflict_ids = [r["match_id"] for r in rows[:9]]
+        conflict_mates = [
+            *({"match_id": i, "name": "不能间接合并", "player_id": "12340000"} for i in conflict_ids[:3]),
+            *({"match_id": i, "name": "不能间接合并", "player_id": "12345500"} for i in conflict_ids[3:6]),
+            *({"match_id": i, "name": "不能间接合并", "player_id": "12344000"} for i in conflict_ids[6:9]),
+        ]
+        conflict_table = panel_charts.teammate_table(
+            rows, conflict_mates, {("12340000", "12345500"): False})
+    finally:
+        panel_app.app.config["DB"] = before
+
+    return {
+        "队友 ID：包含关系和差异位数 ≤3 自动合并，最终 ID 取历史局数最多的":
+            table["123456"]["games"] == 6 and table["555555555"]["games"] == 5
+            and "9123456" not in table and "555555577" not in table
+            and panel_charts.teammate_id_distance("123456789", "234567891") == 9
+            and panel_charts.teammate_id_distance("123456789", "23456789") == 1
+            and len(conflict_table) == 2 and sum(m["games"] for m in conflict_table) == 9,
+        "场均伤害和 KD 较高的一方分别标记（你和队友两种方向都覆盖）":
+            table["123456"]["damage_best"] == "mate" and table["123456"]["kd_best"] == "mate"
+            and table["555555555"]["damage_best"] == "you" and table["555555555"]["kd_best"] == "you"
+            and 'class="pair-val pair-best"' in html,
+        "差异 >3 的同名 ID 不自动合并，保留两行并显示问号和确认弹窗数据":
+            table["111111111"]["games"] == 3 and table["999999999"]["games"] == 2
+            and table["111111111"]["merge_candidates"][0]["player_id"] == "999999999"
+            and 'class="mate-merge-q"' in html and 'id="mate-merge-dialog"' in html
+            and "999999999" in html and "共 2 局" in html,
+        "人工确认合并后合并两行，最终 ID 仍按更多局数":
+            merged_page.status_code == 200 and "远队友甲" in merged_html
+            and "111111111" in merged_html and merged_table["111111111"]["games"] == 5
+            and "999999999" not in merged_table and decisions[("111111111", "999999999")],
+        "人工确认不是同一人后不再提示，拆开决定持久化且两行保留":
+            separate_page.status_code == 200 and "mate-merge-dialog" not in separate_html
+            and {"222222222", "888888888"} <= set(after_separate)
+            and after_separate["222222222"]["games"] == 3 and after_separate["888888888"]["games"] == 2
+            and decisions[("222222222", "888888888")] is False,
+        "旧 v12 数据库升级到当前版本后自动补上队友 ID 合并表": bool(upgrade_ok),
+    }
 
 def kd_checks():
     """排位 / 匹配分开看 KD、场均伤害和两条曲线（2026-12-07 需求 2）。
@@ -775,15 +917,18 @@ def detail_checks():
             shares["damage"]["games"] == 3 and shares["damage"]["you"] == 350 and shares["damage"]["mates"] == 700
             and shares["damage"]["text"] == "33%" and shares["damage"]["mate_text"] == "67%"
             and shares["kills"]["text"] == "40%" and shares["kills"]["mate_text"] == "60%",
-        "常一起玩的队友算出成对样本的场均伤害和 KD（格内标 你 / 他），原有占比计算仍保留":
+        "常一起玩的队友算出成对样本的场均伤害和 KD，标记较高的一方，原有占比计算仍保留":
             (next(m for m in mates_table if m["name"] == "甲")["avg_damage_you"],
              next(m for m in mates_table if m["name"] == "甲")["avg_damage_mate"]) == ("117", "200")
+            and next(m for m in mates_table if m["name"] == "甲")["damage_best"] == "mate"
             and next(m for m in mates_table if m["name"] == "甲")["you_damage_share"]["text"] == "37%"
             and next(m for m in mates_table if m["name"] == "甲")["you_kill_share"]["text"] == "40%"
             and next(m for m in picks_table if m["name"] == "丙")["avg_damage_you"] == "675"
             and next(m for m in picks_table if m["name"] == "丙")["avg_damage_mate"] == "850"
+            and next(m for m in picks_table if m["name"] == "丙")["damage_best"] == "mate"
             and next(m for m in picks_table if m["name"] == "丙")["kd_you"] == "3.33"
-            and next(m for m in picks_table if m["name"] == "丙")["kd_mate"] == "6.67",
+            and next(m for m in picks_table if m["name"] == "丙")["kd_mate"] == "6.67"
+            and next(m for m in picks_table if m["name"] == "丙")["kd_best"] == "mate",
         "五项队友摘要：最常一起打（丙）、上分最多（乙 +25）、掉分最多（丙 −25）、最 Carry（丙）、躺赢（乙）":
             picks["most"]["name"] == "丙" and picks["gain"]["name"] == "乙"
             and picks["gain"]["rp_total"] == "+25" and picks["loss"]["name"] == "丙"
@@ -864,7 +1009,7 @@ def main():
                            [{"slot": "left", "name": "路人", "player_id": "333"}])
     conn.close()
     panel_app.app.config["DB"] = lonely_path
-    lonely = panel_app.app.test_client().get("/stats").get_data(as_text=True)
+    panel_app.app.test_client().get("/stats").get_data(as_text=True)
     lonely_team = panel_app.app.test_client().get("/stats?view=team").get_data(as_text=True)
     lonely_mates = panel_app.app.test_client().get("/stats/mates").get_data(as_text=True)
     # 卡片最多列 5 行：7 个传奇各 1 局
@@ -899,6 +1044,7 @@ def main():
     team_many_card = team_many_client.get("/stats?view=team&range=all").get_data(as_text=True)
     team_many_detail = team_many_client.get("/stats/mates?range=all").get_data(as_text=True)
     panel_app.app.config["DB"] = path
+    mate_merge = mate_merge_checks()
 
     def ov_stat_values(html):
         return dict(re.findall(
@@ -979,12 +1125,11 @@ def main():
                 "最常一起打的队友", "上分最多的队友", "掉分最多的队友", "最 Carry 的队友", "躺赢队友"))
             and all(f'data-mate-pick="{key}"' in team_cards for key in ("most", "gain", "loss", "carry", "carried"))
             and team_cards.count('class="mate-pick"') == 5,
-        "完整好友统计表列：队友 / 局数 / 捍卫者 / 场均名次 / 场均伤害 / 场均K/D / RP 走势；成对数值在格内标 你 / 他":
+        "完整好友统计表列：队友 / 局数 / 捍卫者 / 场均名次 / 场均伤害(你/TA) / 场均K/D(你/TA) / RP 走势":
             all(header in everything for header in (
                 '<th scope="col">队友</th>', '>局数</th>', '>捍卫者</th>', '>场均名次</th>',
-                '>场均伤害</th>', '>场均K/D</th>', '>RP 走势</th>'))
-            and 'class="pair-hint"' not in everything and 'class="pair-tag">你</span>' in everything
-            and 'class="pair-tag">他</span>' in everything
+                '>场均伤害(你/TA)</th>', '>场均K/D(你/TA)</th>', '>RP 走势</th>'))
+            and 'class="pair-tag"' not in everything
             and "你的伤害占比" not in everything and "你的击杀占比" not in everything,
         "没有对局：显示\"还没有任何对局记录\"": "还没有任何对局记录" in empty,
         "我的数据：空页、卡片和完整表格都能手动刷新；正常页面刷新按钮与 filters 共用一行":
@@ -1004,10 +1149,10 @@ def main():
             team_cards.find('id="h-mate-picks"') < team_cards.find('id="h-mates"') < team_cards.find('id="h-combos"')
             and 'class="stats-grid"' not in team_cards
             and 'id="h-weapons"' not in team_cards and 'id="h-legends"' not in team_cards,
-        "常一起玩的队友卡片默认 4 人，直接显示局数、捍卫者次数、场均名次、场均伤害、场均K/D（格内标 你 / 他）、RP 走势，没有 peek-ref":
+        "常一起玩的队友卡片默认 4 人，直接显示局数、捍卫者次数、场均名次、场均伤害(你/TA)、场均K/D(你/TA)、RP 走势，没有 peek-ref":
             peek_rows(team_cards, "h-mates") == [
-                ["阿亮亮", "12", "1 次", liang[3] if liang else None, "你 — / 他 —", "你 — / 他 —", "+89"],
-                ["小白", "4", "1 次", "4.0", "你 — / 他 —", "你 — / 他 —", "−20"]]
+                ["阿亮亮", "12", "1 次", liang[3] if liang else None, "— / —", "— / —", "+89"],
+                ["小白", "4", "1 次", "4.0", "— / —", "— / —", "−20"]]
             and "peek-ref" not in team_cards
             and 'class="peek-more" href="/stats/mates?range=all"' in team_cards
             and "查看更多" in team_cards,
@@ -1110,6 +1255,7 @@ def main():
         **detail,
         **map_checks(),
         **duos_checks(),
+        **mate_merge,
         **kd_checks(),
     }
     return report(checks)

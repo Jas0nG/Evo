@@ -2,7 +2,7 @@
 和总览页、数据页共用的六维图卡片（/radar）。统计和表格本身在 panel_charts.py。
 """
 
-from flask import abort, jsonify, redirect, render_template, request, url_for
+from flask import abort, flash, jsonify, redirect, render_template, request, url_for
 
 import global_stats
 import modes
@@ -11,7 +11,8 @@ import seasons
 import storage
 from panel_charts import (MIN_COMBO_GAMES, MIN_CURVE_GAMES, MIN_MATE_GAMES, combat_summary, combo_table, curve_chart,
                           damage_per_knockdown, group_numbers, latest_rank, legend_table, personal_records, play_calendar,
-                          teammate_highlights, teammate_table, time_of_day_stats, weapon_table)
+                          teammate_highlights, teammate_merge_questions, teammate_table, time_of_day_stats,
+                          weapon_table)
 from panel_common import LEGEND_ICONS, Routes, account_view, db
 from panel_ranges import (MODES, MODE_TITLES, UNKNOWN_MAP_FILTER, choose_mode, choose_range, mode_scope, picked_dates_redirect,
                           range_label, range_pick, range_scope, range_season, range_titles, ranges_shown)
@@ -101,11 +102,13 @@ def stats(part=None):
         if personal_main and mode_key == modes.RANKED else []
     need_mates = team_view and part in (None, "mates", "combos")
     all_mates = storage.all_teammates(db(), names, account_id=acct_id) if need_mates else []
-    mates = teammate_table(in_range, all_mates) if team_view and part in (None, "mates") else []
+    merge_decisions = storage.teammate_merge_decisions(db()) if team_view and part in (None, "mates") else {}
+    mates = teammate_table(in_range, all_mates, merge_decisions) if team_view and part in (None, "mates") else []
+    mate_merges = teammate_merge_questions(mates) if team_view and part in (None, "mates") else []
     curves = None
     if team_view and part in (None, "mates"):
         # 大图只在全部好友页显示；组队统计卡片也先算颜色，保证小曲线和大图的同一个人颜色一致。
-        stable = mates if in_range is rows else teammate_table(rows, all_mates)
+        stable = mates if in_range is rows else teammate_table(rows, all_mates, merge_decisions)
         curves = curve_chart(mates, in_range, [m["key"] for m in stable if m["spark"]])
     legends, _ = legend_table(in_range) if part in (None, "legends") and not team_view else ([], 0)
     combos, combo_known = combo_table(in_range, all_mates) if team_view and part in (None, "combos") else ([], [])
@@ -143,6 +146,7 @@ def stats(part=None):
         records=records,
         time_rows=time_rows,
         mates=mates,
+        mate_merges=mate_merges,
         mate_picks=mate_picks,
         min_mate_games=MIN_MATE_GAMES,
         curves=curves,
@@ -194,6 +198,33 @@ def stats_everyone(part=None):
         ranges=global_stats.RANGES, modes=global_stats.MODES, tiers=global_stats.TIERS,
         review_count=storage.count_review(db(), names, account_id=acct_id),
     )
+
+
+@routes.post("/stats/mates/merge")
+def stats_mate_merge():
+    """常一起玩的队友：保存一对同名 ID 的合并/拆开确认，回到原来的组队统计页面。"""
+    decision = request.form.get("decision")
+    if decision not in ("merge", "separate"):
+        abort(400)
+
+    def id_list(field, fallback):
+        raw = request.form.get(field) or fallback
+        return [value.strip() for value in raw.split(",") if value.strip()]
+
+    ids1 = id_list("ids1", request.form.get("id1", ""))
+    ids2 = id_list("ids2", request.form.get("id2", ""))
+    if not ids1 or not ids2:
+        abort(400)
+    merged = decision == "merge"
+    storage.save_teammate_merge_decisions(db(), ids1, ids2, merged)
+    flash("已合并这两个队友 ID。" if merged else "已标记为不同玩家，不再提示合并。", "ok")
+    raw = request.form.get("next", "")
+    base, _, query = raw.partition("?")
+    allowed = (url_for("stats"), url_for("stats", part="mates"))
+    if (not raw or "\\" in base or ".." in base or base.startswith("//")
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw) or base not in allowed):
+        return redirect(url_for("stats", view="team"))
+    return redirect(base + ("?" + query if query else ""))
 
 
 @routes.post("/stats/everyone/refresh")

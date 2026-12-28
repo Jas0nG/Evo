@@ -17,7 +17,8 @@ table.stats-table { width: 100%; border-collapse: collapse; }
 .legend-data-table { min-width: 0; }
 .stats-table th, .stats-table td { padding: 11px 12px; text-align: left; white-space: nowrap; }
 .stats-table .pair-sep { color: var(--muted); font-weight: 400; }
-.stats-table .pair-tag { margin-right: 2px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.stats-table .pair-val { font-variant-numeric: tabular-nums; }
+.stats-table .pair-val.pair-best { color: var(--good); font-weight: 600; }
 .stats-table th:first-child, .stats-table td:first-child { padding-left: 0; }
 .stats-table th:last-child, .stats-table td:last-child { padding-right: 0; }
 .stats-table thead th { padding-top: 0; font-weight: 500; font-size: 12px; color: var(--muted); }
@@ -293,10 +294,6 @@ table.stats-table { width: 100%; border-collapse: collapse; }
   .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding: 6px 4px; }
   .stats-table.maps-table :is(th, td):first-child, .stats-table.legend-data-table :is(th, td):first-child,
   .stats-table.mates-table :is(th, td):first-child, .stats-table.mates-card-table :is(th, td):first-child { padding-left: 4px; }
-  /* 队友表的“你的 / 他的”两列在最窄时上下排，避免把一长串数字挤成横向滚动 */
-  .stats-table.mates-table .pair-you, .stats-table.mates-table .pair-him,
-  .stats-table.mates-card-table .pair-you, .stats-table.mates-card-table .pair-him { display: block; }
-  .stats-table.mates-table .pair-sep, .stats-table.mates-card-table .pair-sep { display: none; }
   .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding-left: 2px; padding-right: 2px; }
   /* 日历按内容区缩放，不再强制 620 像素横向滚动；格子缩小后把间距一起收掉 */
   .cal { --cal-day-col: 24px; --cal-gap: 1px; --cal-week-gap: 1px; padding-right: 0; }
@@ -372,3 +369,25 @@ table.stats-table { width: 100%; border-collapse: collapse; }
 .stats-table.mates-table tbody td, .stats-table.mates-card-table tbody td { text-align: right; }
 .stats-table.mates-table thead th:first-child, .stats-table.mates-card-table thead th:first-child,
 .stats-table.mates-table tbody th, .stats-table.mates-card-table tbody th { text-align: left; }
+
+/* 队友 ID 合并确认：同名但 ID 不同的行只留一个小问号，点开再看两边的 ID、局数和场均伤害 */
+.mate-merge-q { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  margin-left: 5px; padding: 0; border: 1px solid var(--warn-border); border-radius: 50%;
+  background: var(--warn-bg); color: var(--warn-text); font: 700 12px/1 "Chakra Petch", sans-serif;
+  vertical-align: 1px; cursor: pointer; }
+.mate-merge-q:hover { background: var(--warn-pill-bg); }
+.mate-merge-q:focus-visible { outline: 2px solid var(--p3-bg); outline-offset: 2px; }
+.mate-merge-dialog { width: min(640px, calc(100vw - 32px)); }
+.mate-merge-list { display: flex; flex-direction: column; gap: 10px; max-height: min(52vh, 420px); overflow: auto; padding-right: 4px; }
+.mate-merge-item { padding: 12px 14px; border: 1px solid var(--row-border); border-radius: 8px; background: var(--inset); }
+.mate-merge-item[hidden] { display: none; }
+.mate-merge-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.mate-merge-person { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mate-merge-id { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.mate-merge-meta { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.mate-merge-vs { color: var(--muted); font-size: 12px; }
+.mate-merge-dialog .mate-merge-actions { display: flex; flex-direction: row; justify-content: flex-end; align-items: center; gap: 8px; margin: 12px 0 0; padding: 0; }
+@media (max-width: 520px) {
+  .mate-merge-pair { grid-template-columns: 1fr; }
+  .mate-merge-vs { display: none; }
+}
