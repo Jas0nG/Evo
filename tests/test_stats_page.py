@@ -12,7 +12,8 @@
 - 范围（近 30 局 / 全部）、多账号都和总览页一样筛选
 - 地图统计和战绩地图筛选对账（panel/templates/_stats_maps.html、panel/templates/matches.html）
 - 和队友一起的 RP 走势（2026-11-01）：每行最后是小曲线 + 累计 RP（只算读到了 RP 的排位局，读不到的跳过不当 0；
-  一起打满 5 局排位才画线）；完整表格页上面是大图（横轴是一起打的第几局，前 5 个人一人一种颜色，颜色跟着人走）
+  一起打满 5 局排位才画线）；全部好友页上面是大图（横轴是自己游玩的排位局数，纵轴 RP 分数，虚线是段位分界，
+  隔 3 局没一起玩就断线，前 5 个人一人一种颜色，颜色跟着人走，不显示你的平均）
 
 - 模板拆成了这些片段（只改其中某个片段时，run_all --quick 靠这一行认出来要跑这组）：`_stats_banner.html`、`_stats_card.html`、`_stats_cells.html`、`_stats_combat.html`、`_stats_combos.html`、`_stats_everyone.html`、`_stats_everyone_cards.html`、`_stats_everyone_locked.html`、`_stats_everyone_tables.html`、`_stats_insights.html`、`_stats_legends.html`、`_stats_mate_picks.html`、`_stats_mates.html`、`_stats_weapons.html`
 
@@ -97,7 +98,11 @@ def new_db(name):
               {"mode": "wildcard", "placement": 6, "kills": 1, "damage": 600, "legend": "寻血猎犬"},
               {"mode": None, "placement": 11, "kills": 0, "damage": 150, "legend": "命脉"}]
     ids = []
+    rank_points = 3000
     for i, game in enumerate(games):
+        if game.get("mode") == "ranked":
+            rank_points = max(3000, rank_points + (game.get("rp_delta") or 0))
+            game.update(rank_tier="白银", rank_division="IV", rank_progress=min(999, rank_points - 3000))
         ids.append(storage.insert_match(conn, {"player_name": "ImperialHzd",
                                                "ended_at": f"{start + timedelta(minutes=30 * i):%Y-%m-%d %H:%M:%S}",
                                                **game}))
@@ -202,9 +207,9 @@ def combo_checks():
     }
 
 
-def curve_checks(everything, cards, recent_mates, ref):
-    """和队友一起的 RP 走势（2026-11-01）：每行的小曲线 + 累计，完整表格页上面的大图。
-    测试数据里阿亮亮 12 局排位，RP 10、9、8、7、6、5、4、10、9、8、7、6（累计 +89）；小白 4 局里只有 1 局排位（−20）。"""
+def curve_checks(everything, cards, recent_mates):
+    """和队友一起的 RP 走势：表格小曲线是累计 RP；全部好友页大图横轴是自己游玩的排位局数，
+    纵轴 RP 分数，和队友一起玩的局才有点，隔 3 局没一起玩就断开，横虚线是段位分界。"""
     def mate_row(name):
         found = re.search(rf'<tr[^>]*>\s*<th scope="row">\s*<span class="stats-name"[^>]*>{name}</span>.*?</tr>',
                           everything.split('class="stats-table mates-table"')[-1], re.S)
@@ -212,7 +217,7 @@ def curve_checks(everything, cards, recent_mates, ref):
 
     data = re.search(r'<script type="application/json" class="curve-data">(.*?)</script>', everything, re.S)
     chart = json.loads(data.group(1)) if data else {"n": 0, "series": []}
-    liang = chart["series"][0] if chart["series"] else {"name": None, "points": []}
+    liang = chart["series"][0] if chart["series"] else {"name": None, "points": [], "segments": [], "dots": []}
 
     # 读不到 RP 的局跳过（不当 0）、匹配不算：直接调 teammate_table
     def game(i, rp):
@@ -224,27 +229,55 @@ def curve_checks(everything, cards, recent_mates, ref):
         *({"match_id": r["match_id"], "name": "甲", "player_id": "1"} for r in six),
         *({"match_id": r["match_id"], "name": "乙", "player_id": "2"} for r in four)])}
 
+    # 自己 12 局排位：甲在 0,1,2,6,7,11 局（中间各隔 3 局，应断成 3 段），乙在 0,1,2,5,6 局（只隔 2 局，应连成 1 段）
+    curve_games = []
+    for i in range(12):
+        curve_games.append({
+            "match_id": i, "ended_at": f"2026-10-20 {10 + i:02d}:00:00", "mode": "ranked", "placement": 5,
+            "kills": 1, "damage": 100, "rp_delta": 10, "review_note": None,
+            "rank_tier": "白银", "rank_division": "IV", "rank_progress": i * 50})
+    curve_mates = [
+        *({"match_id": i, "name": "甲", "player_id": "1"} for i in (0, 1, 2, 6, 7, 11)),
+        *({"match_id": i, "name": "乙", "player_id": "2"} for i in (0, 1, 2, 5, 6)),
+    ]
+    curve_table = panel_charts.teammate_table(curve_games, curve_mates)
+    curve = panel_charts.curve_chart(curve_table, curve_games, [m["key"] for m in curve_table if m["spark"]])
+    curve_series = {s["name"]: s for s in curve["series"]} if curve else {}
+
     return {
-        "RP 走势：读到了 RP 的排位局一局局加起来（阿亮亮 +89；小白只有 1 局排位 −20）": (
+        "RP 走势：表格小曲线按读到了 RP 的排位局一局局累计（阿亮亮 +89，小白只有 1 局排位 −20）": (
             (cells(everything, "阿亮亮") or [None])[-1] == "+89" and (cells(everything, "小白") or [None])[-1] == "−20"),
         "读不到 RP 的局跳过，不当 0（10、−5、20、7、3 → 累计 10、5、25、32、35）":
             [s["total"] for s in table["甲"]["rp_steps"]] == [10, 5, 25, 32, 35] and table["甲"]["rp_total"] == "+35",
-        "一起打满 5 局排位才画线：5 局有，4 局没有（只写累计）":
+        "一起打满 5 局排位才画小曲线：5 局有，4 局没有（只写累计）":
             table["甲"]["spark"] is not None and table["乙"]["spark"] is None and table["乙"]["rp_total"] == "+100",
-        "表里阿亮亮那一行有小曲线（大图里那种颜色），小白没有": (
+        "组队统计卡片里阿亮亮的小曲线和大图同色（series-0），没有走势的小白是灰色": (
             '<svg class="spark series-0"' in mate_row("阿亮亮") and "<svg" not in mate_row("小白")),
-        "大图只在完整的表格页（卡片那页没有）": 'id="h-curves"' in everything and 'id="h-curves"' not in cards,
-        "大图：阿亮亮一条线，横轴 12 局；鼠标停在第 i 局显示到这局的累计、这局的 RP": (
-            chart["n"] == 12 and [s["name"] for s in chart["series"]] == ["阿亮亮"]
-            and [p[1] for p in liang["points"]][:3] == ["+10", "+19", "+27"] and liang["points"][-1][1] == "+89"
-            and liang["points"][7][2] == "+10"),
-        "大图的图例：名字和累计；灰色虚线是所有对局的场均 RP": (
+        "大图只在全部好友页（组队统计卡片页没有）": 'id="h-curves"' in everything and 'id="h-curves"' not in cards,
+        "大图横轴是自己游玩的 41 局排位、不是和队友一起的 12 局；阿亮亮只在和她玩的自己前 12 局落点":
+            chart["n"] == 41 and [s["name"] for s in chart["series"]] == ["阿亮亮"]
+            and [p[0] for p in liang["points"]] == list(range(12))
+            and [p[2] for p in liang["points"]][:3] == ["3,010", "3,019", "3,027"]
+            and len(liang["segments"]) == 1 and len(liang["dots"]) == 1,
+        "大图纵轴是 RP 分数，横虚线来自段位分界线；不再显示你的平均":
+            all(label.replace(",", "").isdigit()
+                for label in re.findall(r'<span class="curve-ytick num"[^>]*>([^<]+)</span>', everything))
+            and "白银 IV" in everything and "白银 III" in everything
+            and "ref" not in chart and "你的平均" not in everything
+            and 'class="curve-rank-line"' in everything and 'class="curve-rank-label"' in everything,
+        "间隔 3 局没一起玩就断开；只隔 2 局仍连在一起（横轴仍按自己的局数排）":
+            curve is not None and curve["n"] == 12
+            and [p[0] for p in curve_series["甲"]["points"]] == [0, 1, 2, 6, 7, 11]
+            and len(curve_series["甲"]["segments"]) == 2 and len(curve_series["甲"]["dots"]) == 1
+            and [p[0] for p in curve_series["乙"]["points"]] == [0, 1, 2, 5, 6]
+            and len(curve_series["乙"]["segments"]) == 1,
+        "大图图例只写名字和累计，不显示你的平均；读屏文字改成段位分数、键盘可逐局看":
             re.search(r'data-hl="0"><i aria-hidden="true"></i>阿亮亮<span class="num rp-good">\+89</span>', everything) is not None
-            and f'你的平均<span class="num">每局 {ref["avg_rp"]}</span>' in everything),
-        "大图有给读屏软件的文字（每个人几局、累计），能用方向键逐局看":
-            'aria-label="累计 RP：阿亮亮 12 局 +89；' in everything and 'tabindex="0" data-curves' in everything,
-        "近 30 局：没有一起打满 5 局排位的队友时写明，不画空图": (
-            "这个范围里还没有和同一名队友一起打满 5 局排位" in recent_mates and "curve-data" not in recent_mates),
+            and 'aria-label="段位分数：阿亮亮 12 局，累计 +89；用左右方向键逐局查看' in everything
+            and 'tabindex="0" data-curves' in everything
+            and "横轴：自己游玩的排位局数（读到段位分数）；虚线 = 段位分界线" in everything,
+        "近 30 局：没有一起打满 5 局排位并读到段位分数的队友时写明，不画空图": (
+            "这个范围里还没有可画的队友 RP 走势" in recent_mates and "curve-data" not in recent_mates),
         "颜色跟着人走：所有对局里排前 5 的人固定一种颜色，其余的人用剩下的":
             panel_charts.curve_slots(["b", "x", "a"], ["a", "b", "c", "d", "e", "x"]) == [1, 2, 0],
     }
@@ -949,8 +982,8 @@ def main():
         "完整好友统计表列：队友 / 局数 / 捍卫者 / 场均名次 / 场均伤害（你的、他的）/ 场均K/D（你的、他的）/ RP 走势":
             all(header in everything for header in (
                 '<th scope="col">队友</th>', '>局数</th>', '>捍卫者</th>', '>场均名次</th>',
-                '>场均伤害<span class="pair-hint">你的 / 他的</span></th>',
-                '>场均K/D<span class="pair-hint">你的 / 他的</span></th>', '>RP 走势</th>'))
+                '>场均伤害（你的/他的）</th>', '>场均K/D（你的/他的）</th>', '>RP 走势</th>'))
+            and 'class="pair-hint"' not in everything
             and "你的伤害占比" not in everything and "你的击杀占比" not in everything,
         "没有对局：显示\"还没有任何对局记录\"": "还没有任何对局记录" in empty,
         "我的数据：空页、卡片和完整表格都能手动刷新；正常页面刷新按钮与 filters 共用一行":
@@ -970,11 +1003,11 @@ def main():
             team_cards.find('id="h-mate-picks"') < team_cards.find('id="h-mates"') < team_cards.find('id="h-combos"')
             and 'class="stats-grid"' not in team_cards
             and 'id="h-weapons"' not in team_cards and 'id="h-legends"' not in team_cards,
-        "常一起玩的队友卡片默认 4 人，直接显示局数、捍卫者、场均名次、场均伤害、场均K/D、RP 走势":
+        "常一起玩的队友卡片默认 4 人，直接显示局数、捍卫者次数、场均名次、场均伤害、场均K/D、RP 走势，没有 peek-ref":
             peek_rows(team_cards, "h-mates") == [
-                ["阿亮亮", "12", "1 次 8%", liang[3] if liang else None, "— / —", "— / —", "+89"],
-                ["小白", "4", "1 次 33%", "4.0", "— / —", "— / —", "−20"]]
-            and f'所有对局：场均名次 <span class="num">{ref["avg_place"]}</span>' in team_cards
+                ["阿亮亮", "12", "1 次", liang[3] if liang else None, "— / —", "— / —", "+89"],
+                ["小白", "4", "1 次", "4.0", "— / —", "— / —", "−20"]]
+            and "peek-ref" not in team_cards
             and 'class="peek-more" href="/stats/mates?range=all"' in team_cards
             and "查看更多" in team_cards,
         "传奇数据只列当前模式的传奇，不再混入其他模式":
@@ -1019,14 +1052,14 @@ def main():
                                                  == ["*将鼠标停在队友名字上可以看到ID"],
         "没有可列的队友时不显示这句提示": "将鼠标停在队友名字上可以看到ID" not in lonely_team
                                   and "将鼠标停在队友名字上可以看到ID" not in lonely_mates,
-        "队友的冠军是自己的名次（阿亮那 12 局有 1 次冠军）": liang is not None and liang[2] == "1 次 8%",
+        "捍卫者只显示冠军次数，不显示比例（阿亮那 12 局有 1 次冠军）": liang is not None and liang[2] == "1 次",
         "队友的 RP 走势累计只算排位局（小白 4 局里只有 1 局排位 −20）": bai is not None and bai[-1] == "−20",
         "队友的场均名次不算没读到名次的局（小白：1、3、8 → 4.0）": bai is not None and bai[3] == "4.0",
         "近 30 局：前 12 局的队友不在里面": cells(recent_mates, "阿亮亮") is None and cells(recent_mates, "小白") is not None
                                          and [r[0] for r in peek_rows(recent, "h-mates")] == ["小白"],
-        "完整好友统计表不再放所有对局参照行，卡片下方仍写所有对局的场均名次；总览统计不变":
+        "完整好友统计表不再放所有对局参照行，组队统计也不再显示 peek-ref；总览统计不变":
             cells(everything, "所有对局") is None
-            and f'所有对局：场均名次 <span class="num">{ref["avg_place"]}</span>' in team_cards
+            and "peek-ref" not in team_cards
             and stat_values["场均名次"] == ref["avg_place"]
             and f">{stat_values['场均伤害']}<" in overview_all,
         "传奇统计标题不带副文本，不显示没认出传奇的局数、每项样本局数和表下说明":
@@ -1072,7 +1105,7 @@ def main():
             and matches_total["other"] == 1 and matches_total["wildcard"] == 2,
         **mode_parity_checks(path),
         **combos,
-        **curve_checks(everything, team_cards, recent_mates, ref),
+        **curve_checks(everything, team_cards, recent_mates),
         **detail,
         **map_checks(),
         **duos_checks(),

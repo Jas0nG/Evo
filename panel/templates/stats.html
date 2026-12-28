@@ -65,7 +65,7 @@
 {% elif not part and team_view %}
 {{ mate_picks_card(mate_picks, range_label) }}
 {# 第二张整宽卡片：常一起玩的队友（默认 4 人；完整列直接展示，右下角「查看更多」进全部好友页） #}
-{{ mates_card(mates, 4, everyone, min_mate_games, min_curve_games, range_label, range_arg, mode_arg) }}
+{{ mates_card(mates, 4, min_mate_games, min_curve_games, range_label, range_arg, mode_arg) }}
 {# 第三张整宽卡片：传奇组合（只放三个头像，名字在悬停和读屏里） #}
 {{ combos_card(combos, peek, combo_all, min_combo_games, range_label, range_arg, mode_arg) }}
 {% elif not part %}

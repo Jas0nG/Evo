@@ -16,12 +16,12 @@ table.stats-table { width: 100%; border-collapse: collapse; }
 .share-fill { height: 100%; border-radius: 999px; background: var(--accent); }
 .legend-data-table { min-width: 0; }
 .stats-table th, .stats-table td { padding: 11px 12px; text-align: left; white-space: nowrap; }
-.stats-table .pair-hint { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 400; }
 .stats-table .pair-sep { color: var(--muted); font-weight: 400; }
 .stats-table th:first-child, .stats-table td:first-child { padding-left: 0; }
 .stats-table th:last-child, .stats-table td:last-child { padding-right: 0; }
 .stats-table thead th { padding-top: 0; font-weight: 500; font-size: 12px; color: var(--muted); }
 .stats-table tbody tr { border-top: 1px solid var(--row-border); }
+.stats-table.mates-card-table tbody tr, .stats-table.mates-table tbody tr { border-top: 0; }
 .stats-table tbody th { font-weight: 500; }
 .stats-table .right { text-align: right; }
 .maps-table tbody tr { cursor: pointer; }
@@ -124,7 +124,6 @@ table.stats-table { width: 100%; border-collapse: collapse; }
 .podium-rest .rest-rank { width: 28px; padding-right: 0; color: var(--muted); font-size: 15px; font-weight: 700; }
 .combo-icons { display: inline-flex; align-items: center; gap: 10px; vertical-align: middle; }
 .combo-name { font-size: 12px; font-weight: 400; }
-.peek-ref { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
 .legend-key.peek-key { margin-top: 12px; padding-top: 12px; }
 .peek-foot { margin-top: auto; padding-top: 14px; display: flex; justify-content: flex-end; }
 .peek-more { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; color: var(--muted); transition: color 0.15s; }
@@ -265,8 +264,6 @@ table.stats-table { width: 100%; border-collapse: collapse; }
 .mate-pick .stat-value { margin-top: 5px; font-size: 16px; font-weight: 600; }
 .mate-pick .stats-name { display: block; max-width: 100%; }
 .mate-pick .stat-sub { margin-top: 5px; line-height: 1.5; }
-.mates-table { min-width: 820px; }
-.mates-table thead th + th { width: 112px; }
 
 @container page (max-width: 900px) {
   .combat-stat-grid, .mate-pick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -279,12 +276,15 @@ table.stats-table { width: 100%; border-collapse: collapse; }
   .stats-table.maps-table, .stats-table.legend-data-table, .stats-table.mates-table, .stats-table.mates-card-table { min-width: 0; font-size: 12px; }
   .stats-table.maps-table :is(th, td), .stats-table.legend-data-table :is(th, td),
   .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding: 8px 6px; }
-  .stats-table.maps-table thead th, .stats-table.legend-data-table thead th,
-  .stats-table.mates-table thead th, .stats-table.mates-card-table thead th { white-space: normal; line-height: 1.35; vertical-align: bottom; }
+  .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding: 8px 2px; }
+  .stats-table.maps-table thead th, .stats-table.legend-data-table thead th { white-space: normal; line-height: 1.35; vertical-align: bottom; }
   .stats-table.maps-table :is(th, td):first-child, .stats-table.legend-data-table :is(th, td):first-child,
   .stats-table.mates-table :is(th, td):first-child, .stats-table.mates-card-table :is(th, td):first-child { padding-left: 6px; }
+  .stats-table.mates-table :is(th, td):first-child, .stats-table.mates-card-table :is(th, td):first-child { padding-left: 4px; }
   .stats-table.maps-table :is(th, td):last-child, .stats-table.legend-data-table :is(th, td):last-child,
   .stats-table.mates-table :is(th, td):last-child, .stats-table.mates-card-table :is(th, td):last-child { padding-right: 0; }
+  .stats-table.mates-table thead th, .stats-table.mates-card-table thead th { font-size: 11px; }
+  .stats-table.mates-table .stats-sub { font-size: 10.5px; }
 }
 @container page (max-width: 600px) {
   .stats-card { padding: 16px; }
@@ -297,7 +297,7 @@ table.stats-table { width: 100%; border-collapse: collapse; }
   .stats-table.mates-card-table .pair-you, .stats-table.mates-card-table .pair-him { display: block; }
   .stats-table.mates-table .pair-sep, .stats-table.mates-card-table .pair-sep { display: none; }
   .stats-table.mates-table .pair-him, .stats-table.mates-card-table .pair-him { color: var(--muted); }
-  .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding-left: 3px; padding-right: 3px; }
+  .stats-table.mates-table :is(th, td), .stats-table.mates-card-table :is(th, td) { padding-left: 2px; padding-right: 2px; }
   /* 日历按内容区缩放，不再强制 620 像素横向滚动；格子缩小后把间距一起收掉 */
   .cal { --cal-day-col: 24px; --cal-gap: 1px; --cal-week-gap: 1px; padding-right: 0; }
   .cal-weekdays, .cal-months { font-size: 9px; }
@@ -365,3 +365,6 @@ table.stats-table { width: 100%; border-collapse: collapse; }
   .time-card-head { align-items: flex-start; }
   .time-metric-tabs label { padding: 8px 10px; }
 }
+
+/* 队友表所有标题固定单行（尤其场均伤害 / 场均K/D），窄屏也不拆行 */
+.stats-table.mates-table thead th, .stats-table.mates-card-table thead th { white-space: nowrap; }

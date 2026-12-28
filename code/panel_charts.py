@@ -459,6 +459,7 @@ def teammate_table(rows, mates):
             "player_id": person["player_id"],
             "last": time_text(together[-1]["ended_at"]),
             "order": together[-1]["ended_at"] or "",
+            "match_ids": [r["match_id"] for r in together],
             "rp_steps": steps,
             "rp_sum": total if steps else None,
             "rp_total": signed(total) if steps else "—",
@@ -520,54 +521,105 @@ def curve_slots(keys, stable):
     return [slots[k] if k in slots else free.pop(0) for k in keys]
 
 
+CURVE_MISSED_GAMES = 3  # 自己连续这么多局没和这个队友一起，折线断开
+
+
 def curve_chart(listed, rows, stable):
-    """完整表格页上的大图：前 CURVE_LINES 个有走势的队友，横轴是一起打的第几局，纵轴是累计 RP（都从 0 开始）。
-    灰色虚线是参照：这个范围里所有排位局的场均 RP 一直打下去的样子（线在它上面 = 和这个人一起比平时上分快）。
+    """全部好友页上面的大图：横轴是自己游玩的排位局（只算读到段位分数的局），纵轴是 RP 分数；
+    每条彩色折线只在和他一起玩的那些局上有节点，中间隔了 CURVE_MISSED_GAMES 局没一起玩就断开。
+    图中的横虚线是段位分界线；不再画「你的平均」，只显示每个人的累计 RP 图例。
     rows：这个范围里的所有对局；stable：见 curve_slots。没有可画的队友返回 None。
     表里这几个人那一行的小曲线也换成同一种颜色（m["slot"]）。"""
-    shown = [m for m in listed if m["spark"]][:CURVE_LINES]
+    scored = sorted((r for r in rows if rank_score(r) is not None),
+                    key=lambda r: (r["ended_at"] or "", r["match_id"] or 0))
+    if len(scored) < 2:
+        return None
+    own_index = {r["match_id"]: i for i, r in enumerate(scored)}
+    own_scores = [rank_score(r) for r in scored]
+    candidates = []
+    for m in listed:
+        if not m.get("spark"):
+            continue
+        ids = set(m.get("match_ids") or ())
+        points = [(own_index[r["match_id"]], rank_score(r), r) for r in scored if r["match_id"] in ids]
+        if len(points) >= 2:
+            candidates.append((m, points))
+    shown = candidates[:CURVE_LINES]
     if not shown:
         return None
-    n = max(len(m["rp_steps"]) for m in shown)
-    values = [0] + [s["total"] for m in shown for s in m["rp_steps"]]
-    low, high = min(values), max(values)
+
+    low, high = min(own_scores), max(own_scores)
+    bounds = ranks.boundaries()
+    if not any(low <= b <= high for b, _ in bounds):
+        below = max((b for b, _ in bounds if b <= low), default=None)
+        above = min((b for b, _ in bounds if b >= high), default=None)
+        if below is not None:
+            low = min(low, below)
+        if above is not None:
+            high = max(high, above)
     pad = max(20, (high - low) * 0.08)
     low, high = low - pad, high + pad
 
+    n = len(scored)
+
     def x(i):
-        return i / n * CURVE_W
+        return i / (n - 1) * CURVE_W
 
     def y(v):
         return CURVE_H - (v - low) / (high - low) * CURVE_H
 
-    def top(v):  # 网页上的位置（百分比）：刻度、圆点是 HTML，不跟着图拉伸变形
+    def top(v):
         return round(y(v) / CURVE_H * 100, 2)
 
     step = nice_step(high - low, 4)
-    ticks = range(math.ceil(low / step) * step, math.floor(high / step) * step + 1, step)
+    y_ticks = [{"top": top(v), "label": f"{v:,.0f}"}
+               for v in range(math.ceil(low / step) * step, math.floor(high / step) * step + 1, step)]
     x_step = nice_step(n, 6)
-    rps = [r["rp_delta"] for r in rows if r["rp_delta"] is not None]
-    avg = sum(rps) / len(rps) if rps else None
+    x_ticks = [{"left": round((i - 1) / (n - 1) * 100, 2), "label": i}
+               for i in range(x_step, n + 1, x_step)]
+    rank_lines = [{"y": round(y(b), 1), "top": top(b), "name": name}
+                  for b, name in bounds if low <= b <= high]
+
     series = []
-    for m, slot in zip(shown, curve_slots([m["key"] for m in shown], stable)):
+    for (m, points), slot in zip(shown, curve_slots([m["key"] for m, _ in shown], stable)):
         m["slot"] = slot
-        totals = [0] + [s["total"] for s in m["rp_steps"]]
+        points = sorted(points, key=lambda p: p[0])
+        runs, run = [], []
+        for point in points:
+            if run and point[0] - run[-1][0] - 1 >= CURVE_MISSED_GAMES:
+                runs.append(run)
+                run = []
+            run.append(point)
+        if run:
+            runs.append(run)
+        lines, dots = [], []
+        for run in runs:
+            if len(run) >= 2:
+                lines.append(" ".join(f"{x(i):.1f},{y(score):.1f}" for i, score, _ in run))
+            else:
+                i, score, _ = run[0]
+                dots.append({"left": round(x(i) / CURVE_W * 100, 2), "top": top(score)})
+        last_i, last_score, _ = points[-1]
+        last_dot = {"left": round(x(last_i) / CURVE_W * 100, 2), "top": top(last_score)}
+        if not dots or dots[-1] != last_dot:
+            dots.append(last_dot)
         series.append({
-            "name": m["name"], "slot": slot, "games": len(m["rp_steps"]), "total": m["rp_total"],
-            "total_class": m["rp_total_class"],
-            "line": " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in enumerate(totals)),
-            "end": {"left": round(x(len(totals) - 1) / CURVE_W * 100, 2), "top": top(totals[-1])},
-            # 页面上的脚本用：鼠标停在第 i 局时每个人的 [位置, 累计, 这局, 时间]
-            "points": [[top(s["total"]), signed(s["total"]), signed(s["delta"]), s["when"]] for s in m["rp_steps"]],
+            "name": m["name"], "slot": slot, "games": len(points),
+            "total": m["rp_total"], "total_class": m["rp_total_class"],
+            "segments": lines,
+            "dots": dots,
+            # 页面脚本用：自己第 i0 局（从 0 开始）、位置、RP 分数、时间
+            "points": [[i, top(score), f"{score:,}", time_text(row["ended_at"])] for i, score, row in points],
         })
+
     return {
         "w": CURVE_W,
         "h": CURVE_H,
         "n": n,
         "series": series,
-        "y_ticks": [{"y": round(y(v), 1), "top": top(v), "label": "0" if v == 0 else signed(v), "zero": v == 0} for v in ticks],
-        "x_ticks": [{"left": round(i / n * 100, 2), "label": i} for i in range(x_step, n + 1, x_step)],
-        "ref": None if avg is None else {"y1": round(y(0), 1), "y2": round(y(avg * n), 1), "avg": signed(round(avg))},
+        "y_ticks": y_ticks,
+        "rank_lines": rank_lines,
+        "x_ticks": x_ticks,
     }
 
 

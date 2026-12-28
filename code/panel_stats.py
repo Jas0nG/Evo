@@ -103,7 +103,8 @@ def stats(part=None):
     all_mates = storage.all_teammates(db(), names, account_id=acct_id) if need_mates else []
     mates = teammate_table(in_range, all_mates) if team_view and part in (None, "mates") else []
     curves = None
-    if part == "mates":  # 和队友一起的 RP 走势（大图）只在完整的表格页；颜色按所有对局里的顺序，换范围不变色
+    if team_view and part in (None, "mates"):
+        # 大图只在全部好友页显示；组队统计卡片也先算颜色，保证小曲线和大图的同一个人颜色一致。
         stable = mates if in_range is rows else teammate_table(rows, all_mates)
         curves = curve_chart(mates, in_range, [m["key"] for m in stable if m["spark"]])
     legends, _ = legend_table(in_range) if part in (None, "legends") and not team_view else ([], 0)
@@ -137,7 +138,6 @@ def stats(part=None):
         season_label=seasons.label(range_season(range_key)) if range_season(range_key) else None,
         total=len(rows),
         in_range_count=len(in_range),
-        everyone=group_numbers(in_range),  # 参照：这个范围里的所有对局
         combat=combat,
         calendar=calendar,
         records=records,
