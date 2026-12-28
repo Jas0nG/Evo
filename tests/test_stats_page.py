@@ -775,7 +775,7 @@ def detail_checks():
             shares["damage"]["games"] == 3 and shares["damage"]["you"] == 350 and shares["damage"]["mates"] == 700
             and shares["damage"]["text"] == "33%" and shares["damage"]["mate_text"] == "67%"
             and shares["kills"]["text"] == "40%" and shares["kills"]["mate_text"] == "60%",
-        "常一起玩的队友算出成对样本的场均伤害和 KD（你的 / 他的），原有占比计算仍保留":
+        "常一起玩的队友算出成对样本的场均伤害和 KD（格内标 你 / 他），原有占比计算仍保留":
             (next(m for m in mates_table if m["name"] == "甲")["avg_damage_you"],
              next(m for m in mates_table if m["name"] == "甲")["avg_damage_mate"]) == ("117", "200")
             and next(m for m in mates_table if m["name"] == "甲")["you_damage_share"]["text"] == "37%"
@@ -979,11 +979,12 @@ def main():
                 "最常一起打的队友", "上分最多的队友", "掉分最多的队友", "最 Carry 的队友", "躺赢队友"))
             and all(f'data-mate-pick="{key}"' in team_cards for key in ("most", "gain", "loss", "carry", "carried"))
             and team_cards.count('class="mate-pick"') == 5,
-        "完整好友统计表列：队友 / 局数 / 捍卫者 / 场均名次 / 场均伤害（你的、他的）/ 场均K/D（你的、他的）/ RP 走势":
+        "完整好友统计表列：队友 / 局数 / 捍卫者 / 场均名次 / 场均伤害 / 场均K/D / RP 走势；成对数值在格内标 你 / 他":
             all(header in everything for header in (
                 '<th scope="col">队友</th>', '>局数</th>', '>捍卫者</th>', '>场均名次</th>',
-                '>场均伤害（你的/他的）</th>', '>场均K/D（你的/他的）</th>', '>RP 走势</th>'))
-            and 'class="pair-hint"' not in everything
+                '>场均伤害</th>', '>场均K/D</th>', '>RP 走势</th>'))
+            and 'class="pair-hint"' not in everything and 'class="pair-tag">你</span>' in everything
+            and 'class="pair-tag">他</span>' in everything
             and "你的伤害占比" not in everything and "你的击杀占比" not in everything,
         "没有对局：显示\"还没有任何对局记录\"": "还没有任何对局记录" in empty,
         "我的数据：空页、卡片和完整表格都能手动刷新；正常页面刷新按钮与 filters 共用一行":
@@ -1003,10 +1004,10 @@ def main():
             team_cards.find('id="h-mate-picks"') < team_cards.find('id="h-mates"') < team_cards.find('id="h-combos"')
             and 'class="stats-grid"' not in team_cards
             and 'id="h-weapons"' not in team_cards and 'id="h-legends"' not in team_cards,
-        "常一起玩的队友卡片默认 4 人，直接显示局数、捍卫者次数、场均名次、场均伤害、场均K/D、RP 走势，没有 peek-ref":
+        "常一起玩的队友卡片默认 4 人，直接显示局数、捍卫者次数、场均名次、场均伤害、场均K/D（格内标 你 / 他）、RP 走势，没有 peek-ref":
             peek_rows(team_cards, "h-mates") == [
-                ["阿亮亮", "12", "1 次", liang[3] if liang else None, "— / —", "— / —", "+89"],
-                ["小白", "4", "1 次", "4.0", "— / —", "— / —", "−20"]]
+                ["阿亮亮", "12", "1 次", liang[3] if liang else None, "你 — / 他 —", "你 — / 他 —", "+89"],
+                ["小白", "4", "1 次", "4.0", "你 — / 他 —", "你 — / 他 —", "−20"]]
             and "peek-ref" not in team_cards
             and 'class="peek-more" href="/stats/mates?range=all"' in team_cards
             and "查看更多" in team_cards,

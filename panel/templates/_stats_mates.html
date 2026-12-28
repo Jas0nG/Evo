@@ -1,5 +1,5 @@
 {#- 数据页组队统计的常一起玩的队友：stats?view=team 上默认列 4 人，右下角「查看更多」进 /stats/mates 看全部好友。
-   两张表用同一组列：队友、局数、捍卫者（次数）、场均名次、场均伤害（你的/他的）、场均K/D（你的/他的）、RP 走势。
+   两张表用同一组列：队友、局数、捍卫者（次数）、场均名次、场均伤害（列内标 你 / 他）、场均K/D（列内标 你 / 他）、RP 走势。
    小曲线在 _curves.html（大图也在那里，全部好友页上面那张，调用留在 stats.html 上），这里只有卡片和表格。
    用 {% from "_stats_mates.html" import mates_card, mates_table %} 导入。 -#}
 {% from "_stats_card.html" import card_head %}
@@ -17,8 +17,8 @@
         <th scope="col" class="right">局数</th>
         <th scope="col" class="right">捍卫者</th>
         <th scope="col" class="right">场均名次</th>
-        <th scope="col" class="right pair-head" title="只算你和他同时读到伤害的对局">场均伤害（你的/他的）</th>
-        <th scope="col" class="right pair-head" title="只算你和他同时读到击杀且名次读到的对局；阵亡 = 局数 − 冠军局数">场均K/D（你的/他的）</th>
+        <th scope="col" class="right" title="前面是你的数据，后面是他的；只算双方同时读到伤害的对局">场均伤害</th>
+        <th scope="col" class="right" title="前面是你的数据，后面是他的；只算双方同时读到击杀且名次读到的对局；阵亡 = 局数 − 冠军局数">场均K/D</th>
         {{ spark_head(min_curve_games) }}
       </tr></thead>
       <tbody>
@@ -28,8 +28,8 @@
           <td class="right num">{{ m.games }}</td>
           <td class="right"><span class="num">{{ m.wins }}</span> 次</td>
           <td class="right num">{{ m.avg_place }}</td>
-          <td class="right num"><span class="pair-you">{{ m.avg_damage_you }}</span><span class="pair-sep"> / </span><span class="pair-him">{{ m.avg_damage_mate }}</span></td>
-          <td class="right num"><span class="pair-you">{{ m.kd_you }}</span><span class="pair-sep"> / </span><span class="pair-him">{{ m.kd_mate }}</span></td>
+          <td class="right num"><span class="pair-you"><span class="pair-tag">你</span> {{ m.avg_damage_you }}</span><span class="pair-sep"> / </span><span class="pair-him"><span class="pair-tag">他</span> {{ m.avg_damage_mate }}</span></td>
+          <td class="right num"><span class="pair-you"><span class="pair-tag">你</span> {{ m.kd_you }}</span><span class="pair-sep"> / </span><span class="pair-him"><span class="pair-tag">他</span> {{ m.kd_mate }}</span></td>
           {{ spark_cell(m) }}
         </tr>
         {% endfor %}
@@ -55,8 +55,8 @@
           <th scope="col" class="right">局数</th>
           <th scope="col" class="right">捍卫者</th>
           <th scope="col" class="right">场均名次</th>
-          <th scope="col" class="right pair-head" title="只算你和他同时读到伤害的对局">场均伤害（你的/他的）</th>
-          <th scope="col" class="right pair-head" title="只算你和他同时读到击杀且名次读到的对局；阵亡 = 局数 − 冠军局数">场均K/D（你的/他的）</th>
+          <th scope="col" class="right" title="前面是你的数据，后面是他的；只算双方同时读到伤害的对局">场均伤害</th>
+          <th scope="col" class="right" title="前面是你的数据，后面是他的；只算双方同时读到击杀且名次读到的对局；阵亡 = 局数 − 冠军局数">场均K/D</th>
           {{ spark_head(min_curve_games) }}
         </tr>
       </thead>
@@ -70,8 +70,8 @@
           <td class="right num">{{ m.games }}</td>
           <td class="right"><span class="num">{{ m.wins }}</span> 次</td>
           <td class="right num">{{ m.avg_place }}</td>
-          <td class="right num"><span class="pair-you">{{ m.avg_damage_you }}</span><span class="pair-sep"> / </span><span class="pair-him">{{ m.avg_damage_mate }}</span></td>
-          <td class="right num"><span class="pair-you">{{ m.kd_you }}</span><span class="pair-sep"> / </span><span class="pair-him">{{ m.kd_mate }}</span></td>
+          <td class="right num"><span class="pair-you"><span class="pair-tag">你</span> {{ m.avg_damage_you }}</span><span class="pair-sep"> / </span><span class="pair-him"><span class="pair-tag">他</span> {{ m.avg_damage_mate }}</span></td>
+          <td class="right num"><span class="pair-you"><span class="pair-tag">你</span> {{ m.kd_you }}</span><span class="pair-sep"> / </span><span class="pair-him"><span class="pair-tag">他</span> {{ m.kd_mate }}</span></td>
           {{ spark_cell(m) }}
         </tr>
         {% endfor %}
