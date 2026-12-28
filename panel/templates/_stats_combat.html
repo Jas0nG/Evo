@@ -54,7 +54,8 @@
       </div>
       <div class="cal-body">
         <div class="cal-weekdays" aria-hidden="true">
-          {% for d in calendar.weekdays %}<span>{{ d }}</span>{% endfor %}
+          {# 七行仍然按 Sun–Sat 排，只在左侧标 Mon / Wed / Fri，避免七个简称太密 #}
+          {% for d in calendar.weekdays %}<span>{% if loop.index in (2, 4, 6) %}{{ d }}{% endif %}</span>{% endfor %}
         </div>
         <div class="cal-weeks">
           {% for week in calendar.weeks %}

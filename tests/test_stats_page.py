@@ -539,6 +539,8 @@ def kd_checks():
         and 'class="chart-tip"' in card and 'data-combat-chart="line"' in card
         and 'class="play-calendar"' in card and 'class="cal-weeks"' in card
         and 'class="cal-weekdays"' in card and 'class="cal-months"' in card
+        and " ".join(re.sub(r"<[^>]+>", " ", re.search(
+            r'<div class="cal-weekdays"[^>]*>(.*?)</div>', card, re.S).group(1)).split()) == "Mon Wed Fri"
         and 'class="cal-cell' in card and 'combat-dot-active' in card
         and 'class="combat-points"' in card and "combat-histogram" not in card
         and card.find('class="combat-stat-grid"') < card.find('class="play-calendar"')
@@ -672,7 +674,7 @@ def detail_checks():
              combat["knockdown_damage"]["text"], combat["numbers"]["win_rate"]) == (2, "4.00", "750", "500.0", "50%")
             and combat["charts"]["kd"]["n"] == 2 and combat["charts"]["damage"]["n"] == 2
             and combat["charts"]["knockdown_damage"]["n"] == 2,
-        "游玩局数日历热力图固定 53 周 × 7 天（Sun 到 Sat，月份和星期用英语简称），有局深浅分级、没玩为 0、筛选外为斜线":
+        "游玩局数日历热力图固定 53 周 × 7 天（行按 Sun 到 Sat，左侧只标 Mon / Wed / Fri，月份用英语简称），有局深浅分级、没玩为 0、筛选外为淡斜线":
             len(calendar_all["weeks"]) == 53 and all(len(week) == 7 for week in calendar_all["weeks"])
             and calendar_all["weekdays"] == ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
             and calendar_all["months"][0]["label"] == "Oct"
