@@ -74,9 +74,9 @@
 .curve-tip-row .num { min-width: 44px; text-align: right; font-size: 14px; color: var(--text); }
 .curve-tip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .curve-tip-sub { grid-column: 2 / -1; color: var(--muted); }
+.curve-axis-title { margin: 2px 0 0 56px; color: var(--muted); font-size: 12px; line-height: 1.4; text-align: center; }
 .curve-xaxis { position: relative; height: 16px; margin: 8px 0 0 56px; font-size: 11px; color: var(--muted); }
 .curve-xaxis span { position: absolute; transform: translateX(-50%); font-weight: 500; }
-.curve-caption { margin: 8px 0 0 56px; color: var(--muted); font-size: 12px; }
 .curve-plot svg { animation: evo-wipe 800ms cubic-bezier(0.4, 0, 0.2, 1) 100ms backwards; }  /* 和总览页的走势图一样从左往右画出来 */
 .curve-end { animation: evo-pop 300ms cubic-bezier(0.3, 1.6, 0.6, 1) 800ms backwards; }
 

@@ -18,7 +18,7 @@
           <th scope="col" class="right">场均伤害</th>
           <th scope="col" class="right">场均击杀</th>
           <th scope="col" class="right">平均击倒伤害</th>
-          <th scope="col" class="right">场均 RP</th>
+          <th scope="col" class="right">累计 RP</th>
         </tr>
       </thead>
       <tbody>
@@ -31,7 +31,7 @@
           <td class="right num">{{ l.avg_damage }}</td>
           <td class="right num">{{ l.avg_kills }}</td>
           <td class="right num">{{ l.damage_per_knockdown }}</td>
-          <td class="right num rp-{{ l.rp_class }}">{{ l.avg_rp }}</td>
+          <td class="right num rp-{{ l.rp_total_class }}">{{ l.rp_total }}</td>
         </tr>
         {% endfor %}
       </tbody>

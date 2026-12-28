@@ -2,7 +2,7 @@
   <div class="card-head"><h2 id="h-maps">地图统计{{ range_label }}</h2></div>
   {% if map_rows %}
   {% set metrics = (('avg_damage', '场均伤害', 'damage'), ('avg_kills', '场均击杀', 'kills'),
-                    ('damage_per_knockdown', '平均击倒伤害', 'knockdowns'), ('avg_rp', '场均 RP', 'rp')) %}
+                    ('damage_per_knockdown', '平均击倒伤害', 'knockdowns'), ('rp_total', '累计 RP', 'rp')) %}
   <div class="table-wrap">
     <table class="stats-table maps-table">
       <thead><tr>
@@ -25,7 +25,7 @@
           <td class="num">{{ m.avg_place }}</td>
           <td class="num">{{ m.win_rate }} / {{ m.top5 }}</td>
           {% for key, label, sample in metrics %}
-          <td><span class="num{% if key == 'avg_rp' %} rp-{{ m.rp_class }}{% endif %}">{{ m[key] }}</span></td>
+          <td><span class="num{% if key == 'rp_total' %} rp-{{ m.rp_total_class }}{% endif %}">{{ m[key] }}</span></td>
           {% endfor %}
           <td class="map-go" aria-hidden="true"><svg class="peek-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></td>
         </tr>

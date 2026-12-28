@@ -96,9 +96,9 @@
       <div class="stat-label">平均击倒伤害</div>
       <div class="stat-value num">{{ combat.knockdown_damage.text }}</div>
     </div>
-    <div class="stat-card" data-combat-stat="win-rate">
-      <div class="stat-label">捍卫者胜率</div>
-      <div class="stat-value num">{{ combat.numbers.win_rate }}</div>
+    <div class="stat-card" data-combat-stat="wins">
+      <div class="stat-label">捍卫者次数</div>
+      <div class="stat-value num">{{ combat.numbers.wins if combat.numbers.samples.placement else '—' }}</div>
     </div>
   </div>
 

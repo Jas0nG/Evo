@@ -46,7 +46,7 @@
   <div class="curve-xaxis" aria-hidden="true">
     {% for t in chart.x_ticks %}<span class="num" style="left: {{ t.left }}%">{{ t.label }}</span>{% endfor %}
   </div>
-  <p class="curve-caption">横轴：自己游玩的排位局数（读到段位分数）；虚线 = 段位分界线</p>
+  <div class="curve-axis-title">对局数</div>
   <script type="application/json" class="curve-data">{{ {"n": chart.n, "series": chart.series}|tojson }}</script>
   {% else %}
   <div class="stats-empty">这个范围里还没有可画的队友 RP 走势（一起打满 {{ min_games }} 局排位并读到段位分数后显示）</div>

@@ -125,6 +125,7 @@ def group_numbers(rows):
         return f"{sum(1 for p in placements if hit(p)) / len(placements):.0%}" if placements else "—"
 
     avg_rp = round(sum(rps) / len(rps)) if rps else None
+    total_rp = sum(rps) if rps else None
     return {
         "games": len(rows),
         "wins": sum(1 for p in placements if p == 1),
@@ -136,6 +137,8 @@ def group_numbers(rows):
         "win_rate": rate(lambda p: p == 1),
         "avg_rp": "—" if avg_rp is None else signed(avg_rp),
         "rp_class": "none" if avg_rp is None else ("good" if avg_rp >= 0 else "bad"),
+        "rp_total": "—" if total_rp is None else signed(total_rp),
+        "rp_total_class": "none" if total_rp is None else ("good" if total_rp >= 0 else "bad"),
         "samples": {"placement": len(placements), "kills": len(kills), "damage": len(damages), "rp": len(rps)},
     }
 

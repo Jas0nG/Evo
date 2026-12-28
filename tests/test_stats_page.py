@@ -294,8 +294,11 @@ def curve_checks(everything, cards, recent_mates):
         "大图图例只写名字和累计，不显示你的平均；读屏文字改成段位分数、键盘可逐局看":
             re.search(r'data-hl="0"><i aria-hidden="true"></i>阿亮亮<span class="num rp-good">\+89</span>', everything) is not None
             and 'aria-label="段位分数：阿亮亮 12 局，累计 +89；用左右方向键逐局查看' in everything
-            and 'tabindex="0" data-curves' in everything
-            and "横轴：自己游玩的排位局数（读到段位分数）；虚线 = 段位分界线" in everything,
+            and 'tabindex="0" data-curves' in everything,
+        "和队友一起的 RP 走势：移除底部坐标轴说明，横轴标题改为「对局数」":
+            '<div class="curve-axis-title">对局数</div>' in everything
+            and 'class="curve-caption"' not in everything
+            and "横轴：自己游玩的排位局数" not in everything,
         "近 30 局：没有一起打满 5 局排位并读到段位分数的队友时写明，不画空图": (
             "这个范围里还没有可画的队友 RP 走势" in recent_mates and "curve-data" not in recent_mates),
         "颜色跟着人走：所有对局里排前 5 的人固定一种颜色，其余的人用剩下的":
@@ -391,7 +394,7 @@ def map_checks():
     checks = {
         "地图统计按局数排序、胜率和前五率合并一列，保留真实 0 且不显示样本副文本":
             [[unescape(cell) for cell in row] for row in summary] == [
-                [map_name, "23", "8.0", "0% / 25%", "400", "2.0", "300.0", "+10", ""],
+                [map_name, "23", "8.0", "0% / 25%", "400", "2.0", "300.0", "+30", ""],
                 ["地图未知", "2", "—", "— / —", "0", "0.0", "—", "+0", ""],
                 [legacy_map, "1", "—", "— / —", "—", "—", "—", "—", ""],
             ],
@@ -418,10 +421,12 @@ def map_checks():
         "地图统计跟随统计范围和模式，不再只限本赛季排位":
             all("maps-table" in get(f"/stats?{args}") for args in ("mode=ranked", "mode=pubs", "range=last", "range=all"))
             and len(table_rows(get("/stats?mode=pubs"), "maps-table")) == 1,
-        "地图统计标题不带副文本和说明，缺样本直接显示 —":
+        "地图统计标题不带副文本和说明，缺样本直接显示 —；RP 列改为累计 RP":
             '<h2 id="h-maps">地图统计' in stats_page
             and "stats-sub" not in stats_page.split('id="h-maps"')[1].split("</section>")[0]
-            and "stats-note" not in stats_page.split('id="h-maps"')[1].split("</section>")[0],
+            and "stats-note" not in stats_page.split('id="h-maps"')[1].split("</section>")[0]
+            and '<th scope="col">累计 RP</th>' in stats_page
+            and "场均 RP" not in stats_page,
     }
     switched = client.post("/account", data={
         "token": panel_app.app.config["TOKEN"], "account": str(account_ids["DemoAlt"]), "next": second_url,
@@ -804,8 +809,9 @@ def detail_checks():
     def cal_cell(cal, day):
         return next(c for week in cal["weeks"] for c in week if c["date"] == day.isoformat())
     legend_rows, legend_missing = panel_charts.legend_table([
-        row(1, "2026-10-01 10:00:00", legend="恶灵", placement=1, kills=2, damage=600, knockdowns=2),
-        row(2, "2026-10-01 11:00:00", legend=None),
+        row(1, "2026-10-01 10:00:00", legend="恶灵", placement=1, kills=2, damage=600, knockdowns=2, rp_delta=20),
+        row(2, "2026-10-01 11:00:00", legend=None, rp_delta=-10),
+        row(3, "2026-10-01 12:00:00", legend="恶灵", placement=3, kills=1, damage=300, knockdowns=1, rp_delta=-5),
     ])
     records = panel_charts.personal_records([
         row(1, "2026-10-01 10:00:00", damage=500, kills=2, assists=1, knockdowns=2,
@@ -855,7 +861,7 @@ def detail_checks():
     return {
         "总览五项数字和三条曲线按当前模式汇总":
             (combat["games"], combat["kd"]["kd"], combat["numbers"]["avg_damage"],
-             combat["knockdown_damage"]["text"], combat["numbers"]["win_rate"]) == (2, "4.00", "750", "500.0", "50%")
+             combat["knockdown_damage"]["text"], combat["numbers"]["wins"]) == (2, "4.00", "750", "500.0", 1)
             and combat["charts"]["kd"]["n"] == 2 and combat["charts"]["damage"]["n"] == 2
             and combat["charts"]["knockdown_damage"]["n"] == 2,
         "游玩局数日历热力图固定 53 周 × 7 天（行按 Sun 到 Sat，左侧只标 Mon / Wed / Fri，月份用英语简称），有局深浅分级、没玩为 0、筛选外为淡斜线":
@@ -892,9 +898,10 @@ def detail_checks():
             and dense["charts"]["kd"]["dot_indexes"][-1] == 79
             and len(dense["charts"]["damage"]["dot_indexes"]) == 32
             and len(knock_curve["dot_indexes"]) == 3,
-        "传奇数据也按平均击倒伤害口径补指标，并统计没认出传奇的局":
+        "传奇数据也按平均击倒伤害口径补指标，RP 用累计值，并统计没认出传奇的局":
             legend_rows[0]["damage_per_knockdown"] == "300.0"
-            and legend_rows[0]["samples"]["knockdowns"] == 1 and legend_missing == 1,
+            and legend_rows[0]["samples"]["knockdowns"] == 2 and legend_rows[0]["rp_total"] == "+15"
+            and legend_missing == 1,
         "平均击倒伤害 = 合计伤害 ÷ 合计击倒，并画出每局变化曲线":
             (per_knock["value"], per_knock["text"], per_knock["games"]) == (200.0, "200.0", 3)
             and knock_curve["n"] == 3 and knock_curve["last"] == "100.0" and len(knock_curve["dots"]) == 3,
@@ -1106,7 +1113,8 @@ def main():
             == sorted(cards.find(f'id="{heading}"') for heading in ("h-combat", "h-maps", "h-legends", "h-weapons", "h-records", "h-time"))
             and cards.find("其他统计数据") < cards.find('id="h-time"'),
         "个人统计都在：5 项战斗/生存数字、3 条曲线（Dot、悬浮提示）、游玩局数日历热力图和时段图，没有近期生存和数据表":
-            all(f'data-combat-stat="{key}"' in cards for key in ("games", "kd", "damage", "knockdown-damage", "win-rate"))
+            all(f'data-combat-stat="{key}"' in cards for key in ("games", "kd", "damage", "knockdown-damage", "wins"))
+            and '<div class="stat-label">捍卫者次数</div>' in cards and "捍卫者胜率" not in cards
             and all(f'<div class="chart-title">{title}</div>' in cards for title in ("K/D", "伤害", "平均击倒伤害"))
             and '<div class="chart-title">游玩局数' in cards
             and "近期生存" not in cards and 'class="play-calendar"' in cards and 'class="cal-cell' in cards
@@ -1144,6 +1152,8 @@ def main():
             and "胜率 / 前五率" in cards and "平均击倒伤害" in cards
             and '<th scope="col">平均击倒伤害</th>' in cards
             and '<th scope="col" class="right">平均击倒伤害</th>' in legends_detail
+            and '<th scope="col" class="right">累计 RP</th>' in legends_detail
+            and "场均 RP" not in legends_detail
             and "每次击倒伤害" not in cards and "每次击倒伤害" not in legends_detail,
         "组队统计第二、三张整宽横放卡片依次是常一起玩的队友、传奇组合":
             team_cards.find('id="h-mate-picks"') < team_cards.find('id="h-mates"') < team_cards.find('id="h-combos"')
