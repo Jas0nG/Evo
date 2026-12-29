@@ -157,6 +157,7 @@ TESTS["双视角复盘分享包（脱敏打包、安全解包、版本升级引�
 TESTS["虚拟局域网直连双视角复盘（网卡分类、邀请码、TLS指纹固定、双向边传边播、面板接口与账号撤销）"] = "test_recording_duo_vlan"
 TESTS["双视角分段 fMP4 硬件转码（1.6s+6.4s 网格、4 档码率、独立游戏轨校验与槽位等待）"] = "test_recording_room_media"
 TESTS["战绩页批量软删除、已删除（3 天回收站）、恢复与到期自动清理"] = "test_match_recycle"
+TESTS["Windows Actions 打包（含录像组件：workflow、ffmpeg/OBS 构建步骤、ci_build）"] = "test_windows_build"
 
 
 CORE_MODEL_MODULES = frozenset({

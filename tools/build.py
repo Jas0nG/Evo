@@ -90,23 +90,33 @@ def make_icon():
     img.save(ICON, sizes=ICON_SIZES)
 
 
+def _download_webview2_setup():
+    print(f"下载 WebView2 安装程序：{WEBVIEW2_URL}")
+    WEBVIEW2_SETUP.parent.mkdir(parents=True, exist_ok=True)
+    part = WEBVIEW2_SETUP.with_suffix(".part")
+    request = urllib.request.Request(
+        WEBVIEW2_URL,
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) EvoBuild/1.0"},
+    )
+    with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as f:
+        shutil.copyfileobj(response, f)
+    data = part.read_bytes()
+    if not data.startswith(b"MZ"):
+        part.unlink(missing_ok=True)
+        raise SystemExit(f"下载到的不是 WebView2 安装程序（{len(data)} 字节，开头 {data[:80]!r}）")
+    part.replace(WEBVIEW2_SETUP)
+
+
 def get_webview2_setup():
     if not WEBVIEW2_SETUP.exists():
-        print(f"下载 WebView2 安装程序：{WEBVIEW2_URL}")
-        WEBVIEW2_SETUP.parent.mkdir(parents=True, exist_ok=True)
-        part = WEBVIEW2_SETUP.with_suffix(".part")
-        urllib.request.urlretrieve(WEBVIEW2_URL, part)
-        part.replace(WEBVIEW2_SETUP)
-    # 核对数字签名：必须有效、签名的是微软
-    check = ("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-             "$s = Get-AuthenticodeSignature -LiteralPath $env:EVO_SIGNED_FILE; "
-             "Write-Output $s.Status; Write-Output $s.SignerCertificate.Subject")
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", check], capture_output=True, text=True,
-                         encoding="utf-8", errors="replace",
-                         env={**os.environ, "EVO_SIGNED_FILE": str(WEBVIEW2_SETUP)}, check=True).stdout.splitlines()
-    status, subject = (out + ["", ""])[:2]
-    if status.strip() != "Valid" or "O=Microsoft Corporation" not in subject:
-        raise SystemExit(f"WebView2 安装程序的签名不对（{status.strip()}，{subject.strip()}），删掉 {WEBVIEW2_SETUP} 重新下载")
+        _download_webview2_setup()
+    # 核对数字签名：必须有效、签名的是微软。用纯 Win32 WinVerifyTrust，不解析 PowerShell 输出文本。
+    if os.name == "nt":
+        from webview2_dl import _SourceError, verify_runtime_signature
+        try:
+            verify_runtime_signature(WEBVIEW2_SETUP, expected_org="Microsoft Corporation")
+        except _SourceError as exc:
+            raise SystemExit(f"WebView2 安装程序的签名不对（{exc}），删掉 {WEBVIEW2_SETUP} 重新下载") from exc
     print(f"WebView2 安装程序：{WEBVIEW2_SETUP.stat().st_size / 1024 ** 2:.1f} MB，微软签名有效")
 
 
